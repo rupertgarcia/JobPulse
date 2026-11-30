@@ -1,11 +1,9 @@
-<<<<<<< HEAD
-streamlit>=1.49.0
-=======
->>>>>>> 0abbd82b2b2bc9059b153e2866f24154fa70fd77
-pandas>=2.0.0
-python-jobspy>=1.1.0
-sqlalchemy>=2.0.0
-pymysql>=1.1.0
-streamlit>=1.25.0
-plotly>=5.0.0
-python-dotenv>=1.0.0
+requests>=2.31
+PyYAML>=6.0
+beautifulsoup4>=4.12
+fastapi>=0.110
+uvicorn>=0.29
+# tests
+pytest>=8.0
+httpx>=0.27
+# Indeed source only (optional): pip install playwright && playwright install chromium

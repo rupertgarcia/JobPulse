@@ -1,0 +1,138 @@
+# Job Pulse profile. EDIT ME.
+# Used for hard filters, keyword scoring, and as the ONLY source of facts the
+# local LLM may credit. Do not list skills you can't back up in an interview.
+
+name: Rupert Garcia
+summary: >
+  Computer Engineering graduate (BS, PUP Biñan, 2026) looking for an entry-level
+  software role. Builds full-stack web apps with React, TypeScript, Node.js and
+  Supabase, plus Python tooling. Internships at CTP Red and Gruppo EMS, Inc.
+experience_level: entry
+max_years_required: 2   # reject postings whose first stated requirement is higher
+
+# A job's title must contain one of these (matching ignores case, hyphens and
+# "front end" vs "frontend").
+target_titles:
+  - full stack developer
+  - full stack engineer
+  - full stack
+  - frontend developer
+  - frontend engineer
+  - front end developer
+  - backend developer
+  - backend engineer
+  - web developer
+  - web engineer
+  - software developer
+  - software engineer
+  - software engineering
+  - application developer
+  - junior developer
+  - junior software engineer
+  - associate software engineer
+  - associate engineer
+  - associate developer
+  - react developer
+  - react engineer
+  - node.js developer
+  - nodejs developer
+  - python developer
+  - php developer
+  - data analyst
+  - junior data analyst
+  - ai engineer
+  - ai developer
+  - automation engineer
+  - automation specialist
+  - ai automation
+
+# Any of these words in a title rejects the job.
+exclude_title_words:
+  - senior
+  - sr
+  - lead
+  - principal
+  - staff
+  - manager
+  - director
+  - head of
+  - architect
+  - vp
+  - intern            # remove if you'd take internships
+  - internship
+  # Not targeting cybersecurity for now; delete these to include such roles.
+  - cybersecurity
+  - security engineer
+  - security analyst
+  - penetration
+  - soc analyst
+
+skills:
+  strong:
+    - react
+    - typescript
+    - javascript
+    - node.js
+    - tailwind css
+    - supabase
+    - mysql
+    - php
+    - c#
+    - python
+    - html
+    - css
+    - git
+    - rest api
+    - fastapi
+  familiar:
+    - vercel
+    - sql
+    - playwright
+    - bootstrap
+    - next.js
+
+projects:
+  - name: Dialysis Records System
+    note: Full-stack portfolio project (add stack and what it does)
+  - name: Sentifi Lite
+    note: Local Facebook-comment sentiment tagging tool (React/Bootstrap, FastAPI, MySQL, Playwright)
+  - name: XAUUSD trading bot and trend engine
+    note: Python algorithmic trading systems on MetaTrader 5
+
+certifications:
+  - Fortinet (two certifications)
+
+locations:
+  remote: true
+  # A remote job is kept unless its location names a blocked region (US, EU, ...)
+  # without one of these words.
+  remote_ok_words: [philippines, apac, asia, southeast asia, worldwide, global, anywhere]
+  # Onsite/hybrid jobs must mention one of these. Accents are ignored.
+  onsite_hybrid_areas:
+    - philippines
+    - metro manila
+    - manila
+    - makati
+    - taguig
+    - bonifacio
+    - bgc
+    - ortigas
+    - pasig
+    - mandaluyong
+    - quezon city
+    - san juan
+    - pasay
+    - paranaque
+    - las pinas
+    - muntinlupa
+    - alabang
+    - marikina
+    - caloocan
+    - laguna
+    - binan
+    - santa rosa
+    - calamba
+    - cabuyao
+    - san pedro
+    - carmona
+    - cavite

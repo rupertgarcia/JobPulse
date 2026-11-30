@@ -1,0 +1,189 @@
+"""Command line: python -m jobpulse <run|watch|list|check|rescore|test-notify>"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import time
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from .config import ROOT, load_config, load_env, load_profile
+from .db import Database
+from .llm_score import OllamaScorer
+from .models import parse_dt, utcnow
+from .notify import Notifier
+from .pipeline import run_cycle, run_llm_stage
+from .ranking import age_hours, fmt_age, rank_score
+from .sources import build_sources
+
+
+def setup_logging(cfg: dict, verbose: bool) -> None:
+    level = logging.DEBUG if verbose else logging.INFO
+    handlers: list[logging.Handler] = []
+    if sys.stderr is not None:  # pythonw.exe (used by the scheduled task) has no console
+        handlers.append(logging.StreamHandler())
+    log_path = Path(cfg["db_path"]).parent / "jobpulse.log" if cfg["db_path"] != ":memory:" else None
+    if log_path:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(RotatingFileHandler(log_path, maxBytes=1_000_000, backupCount=3, encoding="utf-8"))
+    logging.basicConfig(level=level, handlers=handlers,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("urllib3").setLevel(logging.WARNING)
+
+
+def make_scorer(cfg: dict, args) -> OllamaScorer | None:
+    if getattr(args, "no_llm", False) or not cfg["llm"].get("enabled", True):
+        return None
+    return OllamaScorer.from_config(cfg)
+
+
+def cmd_run(args, cfg, profile) -> int:
+    db = Database(cfg["db_path"])
+    stats = run_cycle(cfg, profile, db, build_sources(cfg, ROOT), make_scorer(cfg, args),
+                      Notifier(cfg), dry_run=args.dry_run, no_baseline=args.no_baseline)
+    print(stats.summary())
+    return 0
+
+
+def cmd_watch(args, cfg, profile) -> int:
+    db = Database(cfg["db_path"])
+    notifier, scorer = Notifier(cfg), make_scorer(cfg, args)
+    interval = int(cfg["poll_minutes"]) * 60
+    print(f"Job Pulse watching every {cfg['poll_minutes']} min. Ctrl+C to stop.")
+    try:
+        while True:
+            started = time.monotonic()
+            stats = run_cycle(cfg, profile, db, build_sources(cfg, ROOT), scorer, notifier,
+                              dry_run=args.dry_run, no_baseline=args.no_baseline)
+            print(f"[{time.strftime('%H:%M:%S')}] {stats.summary()}")
+            time.sleep(max(30, interval - (time.monotonic() - started)))
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    return 0
+
+
+def cmd_list(args, cfg, profile) -> int:
+    db = Database(cfg["db_path"])
+    now = utcnow()
+    rows = db.top(args.limit * 3)
+    window = float(cfg["freshness_hours"])
+    ranked = []
+    for r in rows:
+        age = age_hours(parse_dt(r["posted_at"]), parse_dt(r["first_seen_at"]), now)
+        ranked.append((rank_score(r["final_score"] or r["kw_score"] or 0, age, window), age, r))
+    ranked.sort(key=lambda t: t[0], reverse=True)
+    if not ranked:
+        print("No matches stored yet. Run: python -m jobpulse run")
+        return 0
+    print(f"{'rank':>4} {'fit':>4} {'age':>7}  {'title':<42} {'company':<22} source")
+    for rank, age, r in ranked[: args.limit]:
+        fit = r["final_score"] if r["final_score"] is not None else r["kw_score"]
+        print(f"{rank:>4} {fit:>4} {fmt_age(age):>7}  {r['title'][:41]:<42} {r['company'][:21]:<22} {r['source']}")
+        print(f"{'':>20}{r['url']}")
+    print(f"\n{db.counts()}")
+    return 0
+
+
+def cmd_rescore(args, cfg, profile) -> int:
+    scorer = make_scorer(cfg, args)
+    if scorer is None:
+        print("LLM scoring is disabled in config.yaml")
+        return 1
+    db = Database(cfg["db_path"])
+    n = run_llm_stage(db, profile, cfg, scorer, utcnow(), any_age=True, include_baseline=True, limit=args.limit)
+    print(f"LLM-scored {n} stored job(s). Use `python -m jobpulse list` to see the new ranking.")
+    return 0
+
+
+def cmd_check(args, cfg, profile) -> int:
+    print(f"database: {cfg['db_path']}")
+    print(f"profile: {len(profile['target_titles'])} target titles, "
+          f"{len(profile['skills']['strong'])} strong skills, "
+          f"{len(profile['locations']['onsite_hybrid_areas'])} areas")
+    print("alerts: " + Notifier(cfg).status())
+    if cfg["llm"].get("enabled", True):
+        ok, msg = OllamaScorer.from_config(cfg).health()
+        print(("llm: OK - " if ok else "llm: PROBLEM - ") + msg)
+    else:
+        print("llm: disabled")
+    sources = build_sources(cfg, ROOT)
+    print(f"sources: {len(sources)} configured")
+    if args.sources:
+        for src in sources:
+            try:
+                print(f"  {src.name}: {len(src.fetch())} job(s) fetched")
+            except Exception as exc:
+                print(f"  {src.name}: FAILED - {exc}")
+    else:
+        print("  (add --sources to test-fetch each one)")
+    return 0
+
+
+def cmd_dashboard(args, cfg, profile) -> int:
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from .dashboard import create_app
+
+    url = f"http://127.0.0.1:{args.port}"
+    print(f"Job Pulse dashboard at {url}  (Ctrl+C to stop)")
+    if not args.no_open:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    uvicorn.run(create_app(cfg, profile), host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
+
+
+def cmd_test_notify(args, cfg, profile) -> int:
+    row = {"title": "Junior Full Stack Developer (test)", "company": "Job Pulse",
+           "location": "Makati, Metro Manila", "final_score": 88, "kw_score": 75, "llm_score": 92,
+           "llm_reason": "Test alert: React/TypeScript stack matches, entry-level friendly.",
+           "llm_gaps": "[]", "url": "https://example.com/job/1", "posted_at": None,
+           "first_seen_at": utcnow().isoformat()}
+    notifier = Notifier(cfg)
+    print(notifier.status())
+    notifier.send(row)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):  # Windows consoles: don't crash on emoji
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(prog="jobpulse", description="Job Pulse: local job finder")
+    parser.add_argument("--config", help="path to config.yaml")
+    parser.add_argument("--profile", help="path to profile.yaml")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    for name, helptext in (("run", "run one cycle"), ("watch", "run a cycle every poll_minutes")):
+        p = sub.add_parser(name, help=helptext)
+        p.add_argument("--dry-run", action="store_true", help="print alerts instead of sending/marking them")
+        p.add_argument("--no-llm", action="store_true", help="skip Ollama scoring")
+        p.add_argument("--no-baseline", action="store_true",
+                       help="treat the very first run as live (alerts on fresh jobs) instead of silent")
+    p = sub.add_parser("list", help="show ranked matches")
+    p.add_argument("--limit", type=int, default=15)
+    p = sub.add_parser("rescore", help="LLM-score stored jobs that have no LLM score yet")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--no-llm", action="store_true")
+    p = sub.add_parser("check", help="verify config, Ollama, Telegram and sources")
+    p.add_argument("--sources", action="store_true", help="also fetch from every source")
+    sub.add_parser("test-notify", help="send a sample alert to every channel")
+    p = sub.add_parser("dashboard", help="open the local web dashboard")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-open", action="store_true", help="don't open the browser automatically")
+
+    args = parser.parse_args(argv)
+    load_env()
+    cfg, profile = load_config(args.config), load_profile(args.profile)
+    setup_logging(cfg, args.verbose)
+    handlers = {"run": cmd_run, "watch": cmd_watch, "list": cmd_list, "rescore": cmd_rescore,
+                "check": cmd_check, "test-notify": cmd_test_notify, "dashboard": cmd_dashboard}
+    return handlers[args.command](args, cfg, profile)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

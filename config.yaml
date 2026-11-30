@@ -1,0 +1,77 @@
+# Job Pulse settings. Anything you omit falls back to the defaults in jobpulse/config.py.
+
+poll_minutes: 30          # used by `python -m jobpulse watch`
+freshness_hours: 6        # only alert on jobs posted/first seen within this window
+alert_threshold: 70       # final fit score (0-100) needed to alert
+max_alerts_per_cycle: 5
+min_keyword_score: 35     # keyword score a job needs before the LLM looks at it
+
+llm:
+  enabled: true
+  host: http://localhost:11434
+  model: qwen2.5:3b       # fits a 4 GB GPU; try qwen2.5:7b for better judgment (slower)
+  max_jobs_per_cycle: 8
+  llm_weight: 0.7         # final = 0.7 * llm + 0.3 * keyword
+
+notify:
+  telegram: true
+  desktop: true
+
+sources:
+  ats:
+    enabled: true
+    companies_file: companies.yaml
+
+  freehire:
+    enabled: true
+    base_url: https://freehire.me
+    limit: 25
+    job_age_days: 3
+    # Each search is sent as raw query params to /api/v1/agent/jobs/search.
+    # Param names follow freehire's facets; check https://freehire.me/api/v1/jobs/facets
+    # for valid values and run `python -m jobpulse check --sources` to verify.
+    searches:
+      - {country: PH}
+      - {work_mode: remote, region: "apac,global,none", seniority: junior}
+      - {q: react, work_mode: remote, region: "apac,global,none"}
+
+  linkedin:
+    enabled: true
+    window_minutes: 90          # must be longer than poll_minutes
+    max_catchup_hours: 24       # after the laptop sleeps, look back this far at most
+    max_details_per_cycle: 40
+    request_delay_seconds: 2
+    experience_levels: "2,3"    # 2 = entry level, 3 = associate
+    # Low volume on purpose: LinkedIn's terms forbid automated access. Personal use only.
+    queries:
+      - {keywords: "full stack developer", location: "Philippines"}
+      - {keywords: "frontend developer", location: "Philippines"}
+      - {keywords: "backend developer", location: "Philippines"}
+      - {keywords: "software engineer", location: "Philippines"}
+      - {keywords: "data analyst", location: "Philippines"}
+      - {keywords: "junior developer", location: "Philippines", remote: true}
+
+  jobstreet:
+    enabled: true
+    base_url: https://ph.jobstreet.com
+    # Endpoint and field names are unverified. If `check --sources` fails for jobstreet,
+    # open ph.jobstreet.com in your browser, press F12 > Network, run a search, and look
+    # for the request that returns the job list JSON. Send me its URL and I'll adjust.
+    search_path: /api/jobsearch/v5/search
+    max_details_per_cycle: 30
+    queries:
+      - {keywords: "full stack developer", where: "Philippines"}
+      - {keywords: "frontend developer", where: "Philippines"}
+      - {keywords: "web developer", where: "Metro Manila"}
+      - {keywords: "software engineer", where: "Philippines"}
+      - {keywords: "data analyst", where: "Metro Manila"}
+      - {keywords: "junior developer", where: "Laguna"}
+
+  indeed:
+    enabled: false          # needs: pip install playwright && playwright install chromium
+    base_url: https://ph.indeed.com
+    headless: true          # set false if Indeed keeps showing a bot check
+    queries:
+      - {keywords: "full stack developer", location: "Philippines"}
+      - {keywords: "web developer", location: "Metro Manila"}
+      - {keywords: "junior software engineer", location: "Philippines"}

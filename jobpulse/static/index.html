@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Pulse</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #14181f; --muted: #5f6b7a; --line: #e3e7ed;
+    --accent: #2b59ff; --good: #12805c; --warn: #b26a00; --bad: #b3261e; --chip: #eef1f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1218; --card: #171b23; --ink: #e8ebf1; --muted: #94a0b2; --line: #262c37;
+            --accent: #7b97ff; --good: #3ccf9c; --warn: #f0b04a; --bad: #ff8a80; --chip: #222835; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -.01em; }
+  .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--good); display: inline-block;
+           margin-right: 8px; box-shadow: 0 0 0 0 var(--good); animation: pulse 2.4s infinite; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 9px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+  .spacer { flex: 1; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .55; cursor: default; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .tabs .n { color: var(--muted); font-weight: 400; margin-left: 4px; }
+  input[type=search] { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 190px; }
+  label.f { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .sources { color: var(--muted); font-size: 13px; margin-bottom: 14px; display: flex; gap: 6px 14px; flex-wrap: wrap; }
+  .src { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  .dot.bad { background: var(--bad); }
+  .status-line { color: var(--muted); font-size: 13px; margin: 0 0 12px; min-height: 18px; }
+  .job { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+         margin-bottom: 10px; display: grid; grid-template-columns: 64px 1fr; gap: 14px; }
+  .job.fresh { border-left: 4px solid var(--good); }
+  .job.dim { opacity: .62; }
+  .fit { text-align: center; }
+  .fit b { display: block; font-size: 26px; line-height: 1.05; }
+  .fit span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .fit.hi b { color: var(--good); } .fit.mid b { color: var(--warn); } .fit.lo b { color: var(--muted); }
+  .title { font-weight: 650; font-size: 16px; color: var(--ink); text-decoration: none; }
+  .title:hover { color: var(--accent); text-decoration: underline; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .age { font-weight: 600; } .age.new { color: var(--good); }
+  .reason { margin: 8px 0 0; }
+  .gaps { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .chip { background: var(--chip); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+  .flag { color: var(--warn); font-size: 12px; margin-top: 6px; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .actions button { padding: 3px 10px; font-size: 13px; }
+  .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
+  @media (max-width: 560px) { .job { grid-template-columns: 1fr; } .fit { text-align: left; display: flex; gap: 8px; align-items: baseline; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="pulse"></span>Job Pulse</h1>
+    <span class="spacer"></span>
+    <button id="runBtn" class="primary">Run now</button>
+  </header>
+
+  <div class="bar tabs" id="tabs"></div>
+  <div class="bar">
+    <input type="search" id="q" placeholder="Filter title, company, location">
+    <label class="f">Min fit <select id="minFit">
+      <option value="0">any</option><option value="40">40+</option><option value="55">55+</option>
+      <option value="70">70+</option><option value="80">80+</option></select></label>
+    <label class="f">Posted within <select id="maxAge">
+      <option value="6">6 hours</option><option value="24">24 hours</option>
+      <option value="72">3 days</option><option value="168" selected>7 days</option>
+      <option value="720">30 days</option></select></label>
+  </div>
+  <div class="sources" id="sources"></div>
+  <p class="status-line" id="statusLine"></p>
+  <div id="list"></div>
+</div>
+
+<script>
+"use strict";
+const TABS = [["new", "New"], ["saved", "Saved"], ["applied", "Applied"], ["dismissed", "Dismissed"], ["all", "All"]];
+let state = { status: "new", counts: {} };
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = text;   // plain text only: postings are untrusted
+  return e;
+}
+function safeUrl(u) {
+  try { const x = new URL(u); return (x.protocol === "http:" || x.protocol === "https:") ? x.href : null; }
+  catch { return null; }
+}
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(path + " -> " + r.status);
+  return r.json();
+}
+function post(path, body) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+}
+
+function renderTabs() {
+  const box = document.getElementById("tabs");
+  box.replaceChildren();
+  for (const [key, label] of TABS) {
+    const b = el("button", state.status === key ? "on" : "", label);
+    const n = key === "all" ? Object.values(state.counts).reduce((a, c) => a + c, 0) : (state.counts[key] || 0);
+    b.appendChild(el("span", "n", String(n)));
+    b.onclick = () => { state.status = key; renderTabs(); loadJobs(); };
+    box.appendChild(b);
+  }
+}
+
+function sourceLabel(s) {
+  const when = s.ran_at ? new Date(s.ran_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "never";
+  return s.source + " · " + when;
+}
+function renderSources(list) {
+  const box = document.getElementById("sources");
+  box.replaceChildren();
+  // Group the many per-company ATS feeds into one summary so the bar stays readable.
+  const groups = {};
+  for (const s of list) {
+    const key = s.source.includes(":") ? s.source.split(":")[0] + " feeds" : s.source;
+    (groups[key] = groups[key] || []).push(s);
+  }
+  for (const [name, items] of Object.entries(groups)) {
+    const bad = items.filter(i => !i.ok);
+    const wrap = el("span", "src");
+    wrap.appendChild(el("span", "dot" + (bad.length ? " bad" : "")));
+    wrap.appendChild(el("span", "", items.length > 1 ? name + " (" + (items.length - bad.length) + "/" + items.length + " ok)" : sourceLabel(items[0])));
+    if (bad.length) wrap.title = bad.map(b => b.source + ": " + (b.error || "failed")).join("\n");
+    box.appendChild(wrap);
+  }
+  if (!list.length) box.textContent = "No source has run yet. Click Run now.";
+}
+
+async function loadStats() {
+  const s = await api("/api/stats");
+  state.counts = s.status || {};
+  renderTabs();
+  renderSources(s.sources || []);
+  const btn = document.getElementById("runBtn");
+  btn.disabled = s.running;
+  btn.textContent = s.running ? "Running…" : "Run now";
+  const line = document.getElementById("statusLine");
+  if (s.last_run) line.textContent = "Last manual run " + new Date(s.last_run.at).toLocaleTimeString() + ": " + s.last_run.summary.split("\n")[0];
+  return s.running;
+}
+
+function fitClass(n, threshold) { return n >= threshold ? "hi" : n >= 50 ? "mid" : "lo"; }
+
+function card(j, threshold) {
+  const c = el("div", "job" + (j.age_hours < 2 ? " fresh" : "") + (j.status === "dismissed" ? " dim" : ""));
+  const fit = el("div", "fit " + fitClass(j.fit, threshold));
+  fit.appendChild(el("b", "", String(j.fit)));
+  fit.appendChild(el("span", "", "fit"));
+  c.appendChild(fit);
+
+  const body = el("div");
+  const href = safeUrl(j.url);
+  const title = href ? el("a", "title", j.title) : el("span", "title", j.title);
+  if (href) { title.href = href; title.target = "_blank"; title.rel = "noopener noreferrer"; }
+  body.appendChild(title);
+
+  const meta = el("div", "meta");
+  meta.appendChild(el("span", "age" + (j.age_hours < 2 ? " new" : ""), j.age_label + " ago"));
+  meta.appendChild(document.createTextNode(" · " + j.company + " · " + (j.location || "location not stated") +
+    (j.remote ? " · remote" : "") + " · " + j.source));
+  body.appendChild(meta);
+
+  if (j.reason) body.appendChild(el("p", "reason", j.reason));
+  if (j.gaps.length) body.appendChild(el("div", "gaps", "Gaps: " + j.gaps.slice(0, 4).join(", ")));
+  if (j.matched.length) {
+    const chips = el("div", "chips");
+    j.matched.slice(0, 10).forEach(m => chips.appendChild(el("span", "chip", m)));
+    body.appendChild(chips);
+  }
+  if (j.flagged) body.appendChild(el("div", "flag", "Posting contained hidden or instruction-like text (removed before scoring)."));
+  if (j.llm_score === null) body.appendChild(el("div", "gaps", "Keyword score only (not yet reviewed by the local model)."));
+
+  const acts = el("div", "actions");
+  if (href) { const o = el("button", "primary", "Open"); o.onclick = () => window.open(href, "_blank", "noopener"); acts.appendChild(o); }
+  const mk = (label, status) => {
+    const b = el("button", "", label);
+    b.onclick = async () => { await post("/api/jobs/" + j.id + "/status", { status }); refresh(); };
+    return b;
+  };
+  if (j.status !== "saved") acts.appendChild(mk("Save", "saved"));
+  if (j.status !== "applied") acts.appendChild(mk("Applied", "applied"));
+  if (j.status !== "dismissed") acts.appendChild(mk("Dismiss", "dismissed"));
+  if (j.status !== "new") acts.appendChild(mk("Move to New", "new"));
+  body.appendChild(acts);
+  c.appendChild(body);
+  return c;
+}
+
+async function loadJobs() {
+  const params = new URLSearchParams({
+    status: state.status,
+    min_fit: document.getElementById("minFit").value,
+    max_age_hours: document.getElementById("maxAge").value,
+    q: document.getElementById("q").value,
+  });
+  const data = await api("/api/jobs?" + params);
+  const list = document.getElementById("list");
+  list.replaceChildren();
+  if (!data.jobs.length) {
+    list.appendChild(el("div", "empty", "Nothing here yet. Jobs appear after a run finds postings that match your profile."));
+    return;
+  }
+  data.jobs.forEach(j => list.appendChild(card(j, data.threshold)));
+}
+
+async function refresh() {
+  try { await loadStats(); await loadJobs(); }
+  catch (e) { document.getElementById("statusLine").textContent = "Could not reach the dashboard server: " + e.message; }
+}
+
+document.getElementById("runBtn").onclick = async () => {
+  await post("/api/run");
+  const poll = setInterval(async () => { if (!(await loadStats())) { clearInterval(poll); loadJobs(); } }, 4000);
+  loadStats();
+};
+let t;
+document.getElementById("q").oninput = () => { clearTimeout(t); t = setTimeout(loadJobs, 250); };
+document.getElementById("minFit").onchange = loadJobs;
+document.getElementById("maxAge").onchange = loadJobs;
+refresh();
+setInterval(refresh, 60000);
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+# Company career boards to watch every cycle (free public JSON feeds).
+#
+# Find the slug in the company's careers-page URL:
+#   boards.greenhouse.io/<slug>   or   job-boards.greenhouse.io/<slug>
+#   jobs.lever.co/<slug>
+#   jobs.ashbyhq.com/<slug>
+#   apply.workable.com/<slug>
+#
+# Each entry is either a plain slug or {slug: ..., name: "Display Name"}.
+# A wrong slug just logs a 404 and is skipped. Adding a new company never floods
+# you with alerts: its first fetch is stored silently as a baseline.
+#
+# Tip: add companies that hire Filipino developers (BPO/tech firms, remote-first
+# startups, agencies). The more boards you list, the earlier you see postings.
+
+greenhouse:
+  - gitlab
+lever: []
+ashby: []
+workable: []
