@@ -137,6 +137,51 @@ def cmd_dashboard(args, cfg, profile) -> int:
     return 0
 
 
+def cmd_resume(args, cfg, profile) -> int:
+    from .resume import ResumeError, generate_from_config, lint_master
+    from .resume_master import MasterError, parse_master
+
+    try:
+        if args.lint:
+            path = Path(cfg["resume"]["master_path"])
+            master = parse_master((path if path.is_absolute() else ROOT / path).read_text(encoding="utf-8"))
+            for line in lint_master(master) or ["Nothing to flag."]:
+                print("-", line)
+            return 0
+        if args.job is not None:
+            db = Database(cfg["db_path"])
+            row = db.conn.execute("SELECT title, company, description FROM jobs WHERE id = ?", (args.job,)).fetchone()
+            if row is None:
+                print(f"No job with id {args.job}. IDs are shown by the dashboard and `list`.")
+                return 1
+            title, company, description = row["title"], row["company"], row["description"] or ""
+        elif args.file:
+            title, company = args.title or "", args.company or ""
+            if not title:
+                print("--title is required with --file")
+                return 1
+            description = Path(args.file).read_text(encoding="utf-8")
+        else:
+            print("Give --job ID, or --file jd.txt --title ..., or --lint")
+            return 1
+        res = generate_from_config(cfg, title, company, description, compile_pdf=False if args.no_compile else None)
+    except (ResumeError, MasterError, OSError) as exc:
+        print(f"Could not build the resume: {exc}")
+        return 1
+    print(f"Tags: {', '.join(res.plan.tags)} | bullets: {res.plan.total_bullets} | pages: "
+          f"{res.pages if res.pages is not None else 'not verified'}")
+    for f in (res.pdf, res.tex_path, res.notes_path):
+        if f:
+            print("  ", f)
+    if res.compile_error:
+        print("Compile problem:", res.compile_error)
+    gaps = [c for c, _ in res.plan.gaps[:8]]
+    if gaps:
+        print("Listing keywords your master can't back up:", ", ".join(gaps))
+    print("Read the _notes.md file before sending the resume.")
+    return 0
+
+
 def cmd_test_notify(args, cfg, profile) -> int:
     row = {"title": "Junior Full Stack Developer (test)", "company": "Job Pulse",
            "location": "Makati, Metro Manila", "final_score": 88, "kw_score": 75, "llm_score": 92,
@@ -172,6 +217,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("check", help="verify config, Ollama, Telegram and sources")
     p.add_argument("--sources", action="store_true", help="also fetch from every source")
     sub.add_parser("test-notify", help="send a sample alert to every channel")
+    p = sub.add_parser("resume", help="build a tailored one-page resume from your master file")
+    p.add_argument("--job", type=int, help="job id from the dashboard")
+    p.add_argument("--file", help="text file holding a job description")
+    p.add_argument("--title", help="job title (with --file)")
+    p.add_argument("--company", help="company (with --file)")
+    p.add_argument("--no-compile", action="store_true", help="write the .tex only")
+    p.add_argument("--lint", action="store_true", help="check the master file for problems")
     p = sub.add_parser("dashboard", help="open the local web dashboard")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-open", action="store_true", help="don't open the browser automatically")
@@ -181,7 +233,8 @@ def main(argv: list[str] | None = None) -> int:
     cfg, profile = load_config(args.config), load_profile(args.profile)
     setup_logging(cfg, args.verbose)
     handlers = {"run": cmd_run, "watch": cmd_watch, "list": cmd_list, "rescore": cmd_rescore,
-                "check": cmd_check, "test-notify": cmd_test_notify, "dashboard": cmd_dashboard}
+                "check": cmd_check, "test-notify": cmd_test_notify, "dashboard": cmd_dashboard,
+                "resume": cmd_resume}
     return handlers[args.command](args, cfg, profile)
 
 

@@ -3,7 +3,7 @@
 A free, local job finder. Every ~30 minutes it checks job sources, drops jobs that don't suit you,
 scores the rest against your profile (keywords first, then a local LLM via Ollama), and alerts you
 on Telegram and your desktop when a fresh, good-fit job appears, so you can apply early.
-A local dashboard lists everything ranked by fit and freshness.
+A local dashboard lists everything ranked by fit and freshness, and builds a tailored one-page resume per job from your master resume.
 
 No Claude plan or paid API needed. Everything runs on your laptop.
 
@@ -84,6 +84,33 @@ Or double-click `scripts\dashboard.bat` (put a shortcut on your desktop). Rank =
 Mark jobs **Save / Applied / Dismiss**, filter by fit and age, and use **Run now** for an immediate cycle. The
 source bar shows which feeds are healthy (hover a red dot for the error). It listens on your laptop only.
 
+### 8. Tailored resumes
+
+Your `resume/master_resume.md` and `resume/resume_template.tex` are the source of truth. For any job, Job Pulse builds a
+one-page resume by applying the rules written in your master file:
+
+```powershell
+python -m jobpulse resume --job 12                                   # job id from the dashboard
+python -m jobpulse resume --file jd.txt --title "Junior Web Developer" --company "Acme"
+python -m jobpulse resume --lint                                     # check your master file for problems
+```
+
+Or click **Resume** on any dashboard card. You get a `.pdf`, the `.tex`, and a `_notes.md` in `data\resumes\`.
+
+- It picks 1-2 role tags, ranks projects by tag match, then keyword overlap, then newest, and fits at most 13 bullets.
+- Every bullet is copied word for word from your `[x]` bullets. Skills must be in "Used in finished work", and numbers
+  must be in the Metrics Ledger. `[ ]` bullets and PLANNED projects are never used. It cannot invent anything because
+  no language model writes the text; Ollama isn't involved in this step.
+- It checks its own output against those rules and refuses to produce a resume that breaks one.
+- **Always read the `_notes.md`.** It lists the listing keywords your master can't back up (for example Docker or
+  Node.js, which your master marks as no-evidence), what was cut and why, and anything you flagged `[CONFIRM]`.
+- To get a PDF you need LaTeX: `winget install MiKTeX.MiKTeX`, then restart the terminal (the first run downloads a few
+  packages). Without it you still get the `.tex`; paste it into Overleaf. If a resume runs over one page, it drops the
+  lowest-ranked bullet and retries.
+- As you finish projects, flip bullets to `[x]` in the master and fill in the `[FILL]` fields (links, dates, metrics).
+  The next resume picks them up automatically. Fortinet certs only appear once their `[FILL]` fields are complete and
+  the role's tag matches.
+
 ## Commands
 
 ```
@@ -91,6 +118,7 @@ python -m jobpulse run [--dry-run] [--no-llm] [--no-baseline]   one cycle
 python -m jobpulse watch                                          a cycle every poll_minutes
 python -m jobpulse list [--limit N]                               ranked matches in the terminal
 python -m jobpulse rescore                                        LLM-score stored jobs lacking a model score
+python -m jobpulse resume --job ID | --file jd.txt --title ... [--no-compile] | --lint
 python -m jobpulse dashboard [--port 8765] [--no-open]
 python -m jobpulse check [--sources]                              health check
 python -m jobpulse test-notify

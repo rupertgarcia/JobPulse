@@ -58,6 +58,9 @@
   .flag { color: var(--warn); font-size: 12px; margin-top: 6px; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
   .actions button { padding: 3px 10px; font-size: 13px; }
+  .resume-out { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .resume-out a { color: var(--accent); margin-right: 10px; }
+  .resume-out.err { color: var(--bad); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   @media (max-width: 560px) { .job { grid-template-columns: 1fr; } .fit { text-align: left; display: flex; gap: 8px; align-items: baseline; } }
 </style>
@@ -103,7 +106,11 @@ function safeUrl(u) {
 }
 async function api(path, opts) {
   const r = await fetch(path, opts);
-  if (!r.ok) throw new Error(path + " -> " + r.status);
+  if (!r.ok) {
+    let msg = "";
+    try { msg = (await r.json()).detail || ""; } catch (e) { /* not JSON */ }
+    throw new Error(msg || path + " -> " + r.status);
+  }
   return r.json();
 }
 function post(path, body) {
@@ -201,7 +208,27 @@ function card(j, threshold) {
   if (j.status !== "applied") acts.appendChild(mk("Applied", "applied"));
   if (j.status !== "dismissed") acts.appendChild(mk("Dismiss", "dismissed"));
   if (j.status !== "new") acts.appendChild(mk("Move to New", "new"));
+  const out = el("div", "resume-out");
+  const rb = el("button", "", "Resume");
+  rb.title = "Build a tailored one-page resume from your master file";
+  rb.onclick = async () => {
+    rb.disabled = true; rb.textContent = "Building…"; out.className = "resume-out"; out.replaceChildren();
+    try {
+      const r = await post("/api/jobs/" + j.id + "/resume");
+      out.appendChild(document.createTextNode("Resume ready" + (r.pages ? " (" + r.pages + " page" + (r.pages > 1 ? "s" : "") + "). " : ". ")));
+      r.files.forEach(f => {
+        const a = el("a", "", f.endsWith(".pdf") ? "PDF" : f.endsWith(".tex") ? "LaTeX" : "Match notes");
+        a.href = "/api/files/" + encodeURIComponent(f); a.target = "_blank"; a.rel = "noopener noreferrer";
+        out.appendChild(a);
+      });
+      if (r.gaps.length) out.appendChild(el("div", "", "Not on your master (left off): " + r.gaps.join(", ")));
+      if (r.compile_error) out.appendChild(el("div", "", "Could not make the PDF: " + r.compile_error));
+    } catch (e) { out.className = "resume-out err"; out.textContent = "Resume failed: " + e.message; }
+    rb.disabled = false; rb.textContent = "Resume";
+  };
+  acts.appendChild(rb);
   body.appendChild(acts);
+  body.appendChild(out);
   c.appendChild(body);
   return c;
 }

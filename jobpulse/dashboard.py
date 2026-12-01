@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 from .config import ROOT
 from .db import Database
@@ -17,6 +18,8 @@ from .llm_score import OllamaScorer
 from .models import parse_dt, utcnow
 from .notify import Notifier
 from .pipeline import run_cycle
+from .resume import ResumeError, generate_from_config
+from .resume_master import MasterError
 from .ranking import age_hours, fmt_age, rank_score
 from .sources import build_sources
 
@@ -115,6 +118,36 @@ def create_app(cfg: dict, profile: dict) -> FastAPI:
         finally:
             db.close()
         return {"ok": True, "id": job_id, "status": status}
+
+    def resume_dir() -> Path:
+        p = Path(cfg["resume"]["output_dir"])
+        return p if p.is_absolute() else ROOT / p
+
+    @app.post("/api/jobs/{job_id}/resume")
+    def make_resume(job_id: int, body: dict = Body(default={})):
+        db = open_db()
+        try:
+            row = db.conn.execute("SELECT title, company, description FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        finally:
+            db.close()
+        if row is None:
+            raise HTTPException(404, "no such job")
+        try:
+            res = generate_from_config(cfg, row["title"], row["company"], row["description"] or "")
+        except (ResumeError, MasterError, OSError) as exc:
+            raise HTTPException(422, str(exc)[:300])
+        return {"files": [f.name for f in (res.pdf, res.tex_path, res.notes_path) if f],
+                "pages": res.pages, "tags": res.plan.tags, "gaps": [c for c, _ in res.plan.gaps][:8],
+                "compile_error": res.compile_error}
+
+    @app.get("/api/files/{name}")
+    def get_file(name: str):
+        media = {".pdf": "application/pdf", ".tex": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8"}
+        path = resume_dir() / name
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,150}", name) or ".." in name or path.suffix not in media or not path.is_file():
+            raise HTTPException(404, "not found")
+        return FileResponse(path, media_type=media[path.suffix],
+                            headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": f'inline; filename="{name}"'})
 
     def _worker() -> None:
         db = open_db()

@@ -25,6 +25,13 @@ DEFAULTS: dict = {
         "llm_weight": 0.7,
     },
     "notify": {"telegram": True, "desktop": True},
+    "resume": {
+        "master_path": "resume/master_resume.md",
+        "template_path": "resume/resume_template.tex",
+        "output_dir": "data/resumes",
+        "compile": True,          # needs pdflatex (MiKTeX/TeX Live); otherwise only the .tex is written
+        "max_projects": 3,
+    },
     "sources": {
         "ats": {"enabled": True, "companies_file": "companies.yaml"},
         "freehire": {
