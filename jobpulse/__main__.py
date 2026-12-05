@@ -182,6 +182,16 @@ def cmd_resume(args, cfg, profile) -> int:
     return 0
 
 
+def cmd_refilter(args, cfg, profile) -> int:
+    from .filters import evaluate
+    db = Database(cfg["db_path"])
+    dropped = db.refilter(lambda job: evaluate(job, profile))
+    for _id, title, reason in dropped[:40]:
+        print(f"  dropped: {title[:50]} ({reason})")
+    print(f"Re-checked stored jobs against the current filters: {len(dropped)} removed from your lists.")
+    return 0
+
+
 def cmd_test_notify(args, cfg, profile) -> int:
     row = {"title": "Junior Full Stack Developer (test)", "company": "Job Pulse",
            "location": "Makati, Metro Manila", "final_score": 88, "kw_score": 75, "llm_score": 92,
@@ -217,6 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("check", help="verify config, Ollama, Telegram and sources")
     p.add_argument("--sources", action="store_true", help="also fetch from every source")
     sub.add_parser("test-notify", help="send a sample alert to every channel")
+    sub.add_parser("refilter", help="re-apply the current filters to jobs already stored")
     p = sub.add_parser("resume", help="build a tailored one-page resume from your master file")
     p.add_argument("--job", type=int, help="job id from the dashboard")
     p.add_argument("--file", help="text file holding a job description")
@@ -234,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(cfg, args.verbose)
     handlers = {"run": cmd_run, "watch": cmd_watch, "list": cmd_list, "rescore": cmd_rescore,
                 "check": cmd_check, "test-notify": cmd_test_notify, "dashboard": cmd_dashboard,
-                "resume": cmd_resume}
+                "resume": cmd_resume, "refilter": cmd_refilter}
     return handlers[args.command](args, cfg, profile)
 
 

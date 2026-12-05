@@ -90,9 +90,9 @@ A bullet flips from `[ ]` to `[x]` only when Rupert has built it, tested it, and
 | `frontend` | React, TypeScript, state, API consumption, testing, accessibility | CTP Red; Sentifi Lite; Dialysis; STRATA dashboard | automated frontend tests; Lighthouse numbers |
 | `backend` | REST APIs, SQL, auth, Docker, testing, CI/CD, cloud | Sentifi Lite (FastAPI, SQLAlchemy, MySQL); Dialysis (RBAC, RLS) | Docker, CI/CD, tests, Node.js service |
 | `fullstack` | frontend + backend + database + deployment | Sentifi Lite; Dialysis; STRATA | tests and CI/CD around the full stack |
-| `data-analyst` | SQL, Excel, Python/Pandas, BI tool, dashboards, statistics | JobPulse; STRATA data prep; Sentifi Lite analytics queries | BI tool, Excel, statistics, a findings write-up |
+| `data-analyst` | SQL, Excel, Python/Pandas, BI tool, dashboards, statistics | STRATA data prep; Sentifi Lite analytics queries | BI tool, Excel, statistics, a findings write-up |
 | `associate-eng` | engineering fundamentals, hardware-software integration, C/Python, troubleshooting, documentation | Gruppo NFC rollout + C# utility; STRATA (Raspberry Pi, RS-485 sensor) | embedded C, Linux/networking, documentation samples |
-| `ai-automation` | LLM APIs, RAG, evaluation, automation, Python scripting | STRATA ML model; Sentifi Lite scraper | LedgerLens AI once built; evaluation work |
+| `ai-automation` | LLM APIs, RAG, evaluation, automation, Python scripting | JobPulse (local LLM scoring, scheduled automation); STRATA ML model; Sentifi Lite scraper | LedgerLens AI once built; evaluation work |
 | `qa-test` | test automation, bug reports, CI | none yet | RelayOps end-to-end tests once built; SM-7 |
 
 ---
@@ -172,16 +172,19 @@ A bullet flips from `[ ]` to `[x]` only when Rupert has built it, tested it, and
   - [ ] L: [FILL: tables, user roles, features, test coverage]
 - **Keywords:** React, TypeScript, Supabase, PostgreSQL, RBAC, row-level security, REST APIs, Vercel
 
-### PRJ-4 · JobPulse
-- **Status:** DONE · **Dates:** 2026 · **Tags:** `data-analyst` `backend` `ai-automation`
-- **Stack:** Python, Pandas, PostgreSQL, Streamlit, data pipelines
+### PRJ-4 · JobPulse — Local Job Finder and Fit Scorer
+- **Status:** DONE · **Dates:** 2026 · **Tags:** `backend` `ai-automation` `fullstack`
+- **Stack:** Python, SQLite, FastAPI, Ollama (local LLM), Telegram Bot API, Windows Task Scheduler, pytest
 - **Links:** [FILL]
 - **Bullets**
-  - [x] S1: Built a Python data pipeline to ingest, clean, and parse technology job listings using Pandas and regular expressions, extracting skill and technology mentions for trend analysis.
-  - [x] S2: Designed a PostgreSQL relational schema for historical job-listing data and optimized aggregation queries to support technology-demand analysis.
-  - [x] S3: Developed a Streamlit dashboard to visualize job-market demand trends for programming languages, frameworks, and content-management systems.
-  - [ ] L: [FILL: listing count, sources, query time before/after, key finding]
-- **[CONFIRM]:** You are also building a local job finder called Job Pulse (polling, fit scoring with Ollama, Telegram alerts). If that is a new project, give it its own entry as `IN-PROGRESS` with a different name, or merge it here once it is built. Two projects with one name will confuse a recruiter.
+  - [x] S1: Built a Python job-monitoring tool that polls company career-board APIs (Greenhouse, Lever, Ashby, Workable) and job aggregators every 30 minutes, removing duplicate listings across sources and storing results in SQLite.
+  - [x] S2: Implemented two-stage fit scoring: rule-based filters and keyword scoring, then a local Ollama LLM that returns structured JSON ratings against a skills profile, with a sanitizer that strips hidden text and prompt-injection lines from postings.
+  - [x] S3: Added Telegram and desktop alerts for fresh, high-fit listings, running unattended through Windows Task Scheduler with catch-up after the laptop sleeps.
+  - [x] S4: Built a local FastAPI dashboard to rank, filter, and track listings, with per-job tailored one-page resume generation, and covered the pipeline with pytest tests.
+  - [ ] L: [FILL: key finding or result, e.g. how many alerts led to applications]
+- **Verified facts:** single-user, runs locally on a Windows laptop, no paid APIs; scoring is a shortlist aid, not a verdict; some sources (JobStreet, Indeed) are unreliable or off.
+- **Do not claim:** analytics or trend analysis of the job market, Pandas, PostgreSQL or Streamlit (not used), listing counts, scoring accuracy, multi-user or hosted use, or that every listed site works.
+- **Keywords:** Python, SQLite, FastAPI, Ollama, LLM scoring, job aggregation, deduplication, Telegram alerts, Task Scheduler, pytest, prompt-injection sanitizing
 
 ### PRJ-5 · XAUUSD Algorithmic Trading System (MetaTrader5) — `OPTIONAL`
 - **Status:** Module A `DONE` (scalper, live account) · Module B `IN-PROGRESS` (trend engine) · **Tags:** `backend` `data-analyst`
@@ -247,20 +250,24 @@ Dropped from the earlier plan because RelayOps or LedgerLens now covers them: RE
 | Python | PRJ-1, PRJ-2, PRJ-4, PRJ-5 |
 | C# | EXP-2 |
 | PHP | EXP-2 |
-| SQL, PostgreSQL (Supabase) | PRJ-3, PRJ-4 |
+| SQL, PostgreSQL (Supabase) | PRJ-3 |
+| SQLite | PRJ-4 |
 | MySQL, SQLAlchemy | PRJ-1 |
 | React | EXP-1, PRJ-1, PRJ-3 |
 | Vite | PRJ-1 |
 | Next.js | PRJ-2 |
 | Tailwind CSS | PRJ-3 |
 | Bootstrap | EXP-2, PRJ-1 |
-| FastAPI | PRJ-1 |
+| FastAPI | PRJ-1, PRJ-4 |
 | Playwright (web scraping) | PRJ-1 |
 | REST APIs | PRJ-3 |
 | RBAC, row-level security | PRJ-3 |
-| Pandas, regex, data preprocessing | PRJ-4, PRJ-2 |
+| Pandas, regex, data preprocessing | PRJ-2 |
 | Scikit-learn, Random Forest | PRJ-2 |
-| Streamlit | PRJ-4 |
+| Ollama (local LLM scoring) | PRJ-4 |
+| Telegram Bot API | PRJ-4 |
+| Windows Task Scheduler | PRJ-4 |
+| pytest | PRJ-4 |
 | Raspberry Pi, RS-485 sensor | PRJ-2 |
 | Figma, Hostinger | EXP-1 |
 | Vercel | PRJ-3 |
@@ -317,7 +324,7 @@ Longer programs, not 3–5 days: freeCodeCamp certifications; Harvard CS50P.
 | 100+ | employees migrated and trained in the pilot | EXP-2 |
 | 450+ per month | service requests centralized in the repair-request platform | EXP-2 |
 
-**No numbers yet (add when real):** CTP Red site speed; STRATA accuracy and dataset size; JobPulse listing count; Dialysis tables and roles; RelayOps and LedgerLens results.
+**No numbers yet (add when real):** CTP Red site speed; STRATA accuracy and dataset size; Dialysis tables and roles; RelayOps and LedgerLens results.
 
 ---
 

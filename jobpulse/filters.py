@@ -71,6 +71,17 @@ def is_remote(job: Job) -> bool:
     return bool(_REMOTE_RE.search(fold(f"{job.location} {job.title}")))
 
 
+_OPEN_REGION = re.compile(
+    r"\b(worldwide|world wide|anywhere in the world|work from anywhere|any time ?zone|any country|apac|"
+    r"asia|southeast asia|philippines|filipino|global remote|globally distributed)\b")
+_LOC_FILLER = re.compile(r"\b(remote|hybrid|work from home|wfh|anywhere|fully|100|onsite|on site)\b|[^\w]+")
+
+
+def _named_place(location: str) -> str:
+    """What is left of a location once 'Remote' and punctuation are removed ('' = no place named)."""
+    return " ".join(_LOC_FILLER.sub(" ", fold(location)).split())
+
+
 def location_check(job: Job, profile: dict) -> FilterResult:
     loc_cfg = profile.get("locations", {})
     ok_words = [fold(w) for w in loc_cfg.get("remote_ok_words", [])]
@@ -83,6 +94,15 @@ def location_check(job: Job, profile: dict) -> FilterResult:
         desc = fold(job.description).replace("u.s.", "us")
         if _DESC_RESTRICT.search(desc) and "philippines" not in desc:
             return FilterResult(False, "posting requires work authorization outside the Philippines")
+        # "Remote" attached to a named city or country (Almaty, Katowice...) usually means hiring there only.
+        # Keep it only if the listing says it is open to the Philippines, Asia or the whole world.
+        place = _named_place(job.location)
+        if (place and loc_cfg.get("remote_requires_open_region", True)
+                and not any(w in text for w in ok_words)
+                and not any(area in text for area in areas)
+                and not _OPEN_REGION.search(fold(str(job.extra.get("region", ""))))
+                and not _OPEN_REGION.search(desc[:3000])):
+            return FilterResult(False, f"remote role tied to {job.location.strip()[:40]}")
         return FilterResult(True)
 
     loc = fold(job.location)

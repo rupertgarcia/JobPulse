@@ -113,7 +113,8 @@ def test_summary_is_clean_and_has_no_banned_words():
 def test_data_analyst_picks_data_projects():
     r = gen("Junior Data Analyst", "SQL, Excel, Power BI, dashboards and reports with Python and Pandas.")
     assert r.plan.tags[0] == "data-analyst"
-    assert {p.entry.id for p in r.plan.projects} == {"PRJ-4", "PRJ-1", "PRJ-2"}
+    ids = {p.entry.id for p in r.plan.projects}
+    assert {"PRJ-1", "PRJ-2"} <= ids and "PRJ-4" not in ids  # JobPulse is no longer a data-analytics project
     gaps = dict(r.plan.gaps)
     assert "not in your master" in gaps["power bi"] and "not in your master" in gaps["excel"]
 
@@ -149,15 +150,19 @@ def test_linked_and_unlinked_projects():
     tex = gen(*FULLSTACK).tex
     assert "\\href{https://github.com/rupertgarcia/sentifi-lite}{Sentifi Lite}" in tex
     assert "\\href{https://github.com/rupertgarcia/STRATA_PROGRAMS}{STRATA} -- IoT Soil Diagnostic" in tex
-    tex2 = gen("Data Analyst", "SQL Python Pandas dashboards Streamlit").tex
-    assert "{JobPulse}{2026}" in tex2 and "href{}" not in tex2
+    tex2 = gen("AI Automation Specialist", "Python automation, LLM scoring with Ollama, FastAPI, SQLite, scheduled jobs").tex
+    assert "{JobPulse -- Local Job Finder and Fit Scorer}{2026}" in tex2 and "href{}" not in tex2
+    block = "\\resumeProjectHeading" + tex2.split("{JobPulse -- Local Job Finder and Fit Scorer}")[1].split("\\resumeItemListEnd")[0]
+    assert "SQLite" in block and "Ollama" in block
+    assert not any(w in block for w in ("Pandas", "Streamlit", "PostgreSQL"))
 
 
 def test_confirm_notes_and_lint():
     notes = gen("Junior Web Developer", "HTML CSS React website").notes
     assert "Figma designs yourself" in notes  # EXP-1 [CONFIRM] surfaces when that entry is used
     warnings = lint_master(MASTER)
-    assert any("optimized" in w for w in warnings) and any("Fortinet" in w for w in warnings)
+    assert any("Fortinet" in w for w in warnings)
+    assert not any("optimized" in w for w in warnings)  # the old JobPulse bullet that used it was rewritten
 
 
 def test_injection_in_listing_does_not_change_the_resume():

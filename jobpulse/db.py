@@ -52,8 +52,10 @@ class Database:
     def __init__(self, path: str | Path):
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(path))
+        self.conn = sqlite3.connect(str(path), timeout=30)  # wait, don't fail, if another process is writing
         self.conn.row_factory = sqlite3.Row
+        if str(path) != ":memory:":
+            self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
         self.conn.commit()
 
@@ -161,6 +163,18 @@ class Database:
                ORDER BY COALESCE(final_score, kw_score) DESC, first_seen_at DESC LIMIT ?""",
             (limit,),
         ).fetchall()
+
+    def refilter(self, evaluate_fn) -> list[tuple[int, str, str]]:
+        """Re-run the hard filters over stored jobs; mark newly failing ones as not passed."""
+        from .pipeline import job_from_row
+        dropped = []
+        for row in self.conn.execute("SELECT * FROM jobs WHERE passed = 1").fetchall():
+            res = evaluate_fn(job_from_row(row))
+            if not res.passed:
+                self.conn.execute("UPDATE jobs SET passed = 0, filter_reason = ? WHERE id = ?", (res.reason, row["id"]))
+                dropped.append((row["id"], row["title"], res.reason))
+        self.conn.commit()
+        return dropped
 
     def list_jobs(self, status: str = "new", limit: int = 500) -> list[sqlite3.Row]:
         """Jobs that passed the hard filters, newest first. status='all' returns every status."""

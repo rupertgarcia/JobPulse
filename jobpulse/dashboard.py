@@ -72,13 +72,16 @@ def create_app(cfg: dict, profile: dict) -> FastAPI:
 
     @app.get("/api/jobs")
     def jobs(status: str = Query("new"), min_fit: int = Query(0, ge=0, le=100),
-             max_age_hours: float = Query(168, gt=0), q: str = Query("", max_length=100)):
+             max_age_hours: float = Query(168, gt=0), q: str = Query("", max_length=100),
+             sort: str = Query("best")):
+        if sort not in ("best", "fit", "newest"):
+            raise HTTPException(400, "bad sort")
         if status != "all" and status not in STATUSES:
             raise HTTPException(400, "bad status")
         db = open_db()
         try:
             now, window = utcnow(), float(cfg["freshness_hours"])
-            items = [row_to_dict(r, now, window) for r in db.list_jobs(status)]
+            items = [row_to_dict(r, now, window) for r in db.list_jobs(status, limit=2000)]
         finally:
             db.close()
         needle = q.strip().lower()
@@ -87,7 +90,12 @@ def create_app(cfg: dict, profile: dict) -> FastAPI:
             if i["fit"] >= min_fit and i["age_hours"] <= max_age_hours
             and (not needle or needle in f"{i['title']} {i['company']} {i['location']}".lower())
         ]
-        items.sort(key=lambda i: (i["rank"], -i["age_hours"]), reverse=True)
+        if sort == "fit":
+            items.sort(key=lambda i: (i["fit"], -i["age_hours"]), reverse=True)
+        elif sort == "newest":
+            items.sort(key=lambda i: i["age_hours"])
+        else:
+            items.sort(key=lambda i: (i["rank"], -i["age_hours"]), reverse=True)
         return {"jobs": items, "threshold": cfg["alert_threshold"], "freshness_hours": window}
 
     @app.get("/api/stats")

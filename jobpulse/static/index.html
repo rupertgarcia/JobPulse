@@ -6,6 +6,7 @@
 <title>Job Pulse</title>
 <style>
   :root {
+    color-scheme: light dark;
     --bg: #f6f7f9; --card: #ffffff; --ink: #14181f; --muted: #5f6b7a; --line: #e3e7ed;
     --accent: #2b59ff; --good: #12805c; --warn: #b26a00; --bad: #b3261e; --chip: #eef1f6;
   }
@@ -32,13 +33,31 @@
   .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
   .tabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .tabs .n { color: var(--muted); font-weight: 400; margin-left: 4px; }
-  input[type=search] { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 190px; }
-  label.f { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .filters { display: flex; gap: 10px 18px; flex-wrap: wrap; align-items: flex-end; margin: 4px 0 14px; }
+  .filters input[type=search], .filters select {
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; height: 34px; }
+  .filters input[type=search] { min-width: 170px; width: 190px; }
+  .filters select { appearance: none; padding-right: 28px; cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 15px) 14px, calc(100% - 10px) 14px; background-size: 5px 5px; background-repeat: no-repeat; }
+  .grp { display: flex; flex-direction: column; gap: 4px; }
+  .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); height: 34px; }
+  .seg button { border: 0; border-radius: 0; background: transparent; padding: 0 12px; height: 100%; font-size: 13px; color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button:hover { color: var(--ink); }
+  .seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  .count { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .banner { background: color-mix(in srgb, var(--bad) 14%, var(--card)); border: 1px solid var(--bad); color: var(--ink);
+            border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .banner[hidden] { display: none; }
+  #list.stale { opacity: .45; }
   .sources { color: var(--muted); font-size: 13px; margin-bottom: 14px; display: flex; gap: 6px 14px; flex-wrap: wrap; }
   .src { display: inline-flex; align-items: center; gap: 5px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
   .dot.bad { background: var(--bad); }
-  .status-line { color: var(--muted); font-size: 13px; margin: 0 0 12px; min-height: 18px; }
+  .status-line { color: var(--muted); font-size: 13px; margin: 0 0 6px; }
+  .status-line:empty { display: none; }
   .job { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
          margin-bottom: 10px; display: grid; grid-template-columns: 64px 1fr; gap: 14px; }
   .job.fresh { border-left: 4px solid var(--good); }
@@ -74,25 +93,31 @@
   </header>
 
   <div class="bar tabs" id="tabs"></div>
-  <div class="bar">
-    <input type="search" id="q" placeholder="Filter title, company, location">
-    <label class="f">Min fit <select id="minFit">
-      <option value="0">any</option><option value="40">40+</option><option value="55">55+</option>
-      <option value="70">70+</option><option value="80">80+</option></select></label>
-    <label class="f">Posted within <select id="maxAge">
-      <option value="6">6 hours</option><option value="24">24 hours</option>
-      <option value="72">3 days</option><option value="168" selected>7 days</option>
-      <option value="720">30 days</option></select></label>
+  <div class="banner" id="banner" hidden></div>
+  <div class="filters">
+    <div class="grp"><span class="lbl">Search</span><input type="search" id="q" placeholder="Title, company, location"></div>
+    <div class="grp"><span class="lbl">Fit score</span><div class="seg" id="fitSeg"></div></div>
+    <div class="grp"><span class="lbl">Posted within</span><div class="seg" id="ageSeg"></div></div>
+    <div class="grp"><span class="lbl">Sort by</span>
+      <select id="sort"><option value="best">Best match</option>
+        <option value="fit">Highest fit</option><option value="newest">Newest first</option></select></div>
   </div>
   <div class="sources" id="sources"></div>
   <p class="status-line" id="statusLine"></p>
+  <p class="count" id="count"></p>
   <div id="list"></div>
 </div>
 
 <script>
 "use strict";
 const TABS = [["new", "New"], ["saved", "Saved"], ["applied", "Applied"], ["dismissed", "Dismissed"], ["all", "All"]];
-let state = { status: "new", counts: {} };
+const FIT_OPTS = [[0, "Any"], [40, "40+"], [55, "55+"], [70, "70+"], [80, "80+"]];
+const AGE_OPTS = [[6, "6h"], [24, "24h"], [72, "3d"], [168, "7d"], [720, "30d"]];
+let state = { status: "new", counts: {}, fit: 0, age: 168, sort: "best" };
+try { Object.assign(state, JSON.parse(localStorage.getItem("jobpulse.filters") || "{}")); } catch (e) { /* storage unavailable */ }
+function saveFilters() {
+  try { localStorage.setItem("jobpulse.filters", JSON.stringify({ fit: state.fit, age: state.age, sort: state.sort })); } catch (e) { /* ignore */ }
+}
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -104,6 +129,22 @@ function safeUrl(u) {
   try { const x = new URL(u); return (x.protocol === "http:" || x.protocol === "https:") ? x.href : null; }
   catch { return null; }
 }
+function showBanner(msg, withRetry) {
+  const b = document.getElementById("banner");
+  b.replaceChildren(el("span", "", msg));
+  if (withRetry) { const r = el("button", "", "Try again"); r.onclick = () => refresh(); b.appendChild(r); }
+  b.hidden = false;
+  document.getElementById("list").classList.add("stale");
+}
+function hideBanner() { document.getElementById("banner").hidden = true; document.getElementById("list").classList.remove("stale"); }
+function explain(e) {
+  return (e instanceof TypeError || /failed to fetch|networkerror/i.test(e.message))
+    ? "Can't reach Job Pulse. The dashboard window was probably closed or the program stopped. Start it again with scripts\\dashboard.bat, then press Try again."
+    : e.message;
+}
+// every click/change handler goes through this so a failure is shown instead of silently doing nothing
+function safe(fn) { return async (...a) => { try { await fn(...a); } catch (e) { showBanner(explain(e), true); } }; }
+
 async function api(path, opts) {
   const r = await fetch(path, opts);
   if (!r.ok) {
@@ -124,9 +165,25 @@ function renderTabs() {
     const b = el("button", state.status === key ? "on" : "", label);
     const n = key === "all" ? Object.values(state.counts).reduce((a, c) => a + c, 0) : (state.counts[key] || 0);
     b.appendChild(el("span", "n", String(n)));
-    b.onclick = () => { state.status = key; renderTabs(); loadJobs(); };
+    b.onclick = safe(async () => { state.status = key; renderTabs(); await loadJobs(); });
     box.appendChild(b);
   }
+}
+
+function renderSeg(id, opts, key) {
+  const box = document.getElementById(id);
+  box.replaceChildren();
+  for (const [val, label] of opts) {
+    const b = el("button", state[key] === val ? "on" : "", label);
+    b.type = "button";
+    b.onclick = safe(async () => { state[key] = val; saveFilters(); renderFilters(); await loadJobs(); });
+    box.appendChild(b);
+  }
+}
+function renderFilters() {
+  renderSeg("fitSeg", FIT_OPTS, "fit");
+  renderSeg("ageSeg", AGE_OPTS, "age");
+  document.getElementById("sort").value = state.sort;
 }
 
 function sourceLabel(s) {
@@ -162,7 +219,8 @@ async function loadStats() {
   btn.disabled = s.running;
   btn.textContent = s.running ? "Running…" : "Run now";
   const line = document.getElementById("statusLine");
-  if (s.last_run) line.textContent = "Last manual run " + new Date(s.last_run.at).toLocaleTimeString() + ": " + s.last_run.summary.split("\n")[0];
+  if (s.running) line.textContent = "Checking all sources now. This can take a few minutes; the list updates when it finishes.";
+  else if (s.last_run) line.textContent = "Last manual run " + new Date(s.last_run.at).toLocaleTimeString() + ": " + s.last_run.summary.split("\n")[0];
   return s.running;
 }
 
@@ -201,7 +259,7 @@ function card(j, threshold) {
   if (href) { const o = el("button", "primary", "Open"); o.onclick = () => window.open(href, "_blank", "noopener"); acts.appendChild(o); }
   const mk = (label, status) => {
     const b = el("button", "", label);
-    b.onclick = async () => { await post("/api/jobs/" + j.id + "/status", { status }); refresh(); };
+    b.onclick = safe(async () => { await post("/api/jobs/" + j.id + "/status", { status }); await refresh(); });
     return b;
   };
   if (j.status !== "saved") acts.appendChild(mk("Save", "saved"));
@@ -235,16 +293,20 @@ function card(j, threshold) {
 
 async function loadJobs() {
   const params = new URLSearchParams({
-    status: state.status,
-    min_fit: document.getElementById("minFit").value,
-    max_age_hours: document.getElementById("maxAge").value,
-    q: document.getElementById("q").value,
+    status: state.status, min_fit: state.fit, max_age_hours: state.age,
+    q: document.getElementById("q").value, sort: state.sort,
   });
   const data = await api("/api/jobs?" + params);
+  hideBanner();
   const list = document.getElementById("list");
   list.replaceChildren();
-  if (!data.jobs.length) {
-    list.appendChild(el("div", "empty", "Nothing here yet. Jobs appear after a run finds postings that match your profile."));
+  const n = data.jobs.length;
+  document.getElementById("count").textContent = n + (n === 1 ? " job" : " jobs") + " shown";
+  if (!n) {
+    const filtered = state.fit > 0 || state.age < 720 || document.getElementById("q").value;
+    list.appendChild(el("div", "empty", filtered
+      ? "No jobs match these filters. Try Fit: Any or a longer Posted window."
+      : "Nothing here yet. Jobs appear after a run finds postings that match your profile."));
     return;
   }
   data.jobs.forEach(j => list.appendChild(card(j, data.threshold)));
@@ -252,18 +314,23 @@ async function loadJobs() {
 
 async function refresh() {
   try { await loadStats(); await loadJobs(); }
-  catch (e) { document.getElementById("statusLine").textContent = "Could not reach the dashboard server: " + e.message; }
+  catch (e) { showBanner(explain(e), true); }
 }
 
-document.getElementById("runBtn").onclick = async () => {
-  await post("/api/run");
-  const poll = setInterval(async () => { if (!(await loadStats())) { clearInterval(poll); loadJobs(); } }, 4000);
-  loadStats();
-};
+document.getElementById("runBtn").onclick = safe(async () => {
+  const r = await post("/api/run");
+  const line = document.getElementById("statusLine");
+  if (!r.started) { line.textContent = "Not started: " + (r.reason || "unknown reason"); return; }
+  line.textContent = "Checking all sources now. This can take a few minutes; the list updates when it finishes.";
+  const poll = setInterval(safe(async () => {
+    if (!(await loadStats())) { clearInterval(poll); await loadJobs(); }
+  }), 4000);
+  await loadStats();
+});
 let t;
-document.getElementById("q").oninput = () => { clearTimeout(t); t = setTimeout(loadJobs, 250); };
-document.getElementById("minFit").onchange = loadJobs;
-document.getElementById("maxAge").onchange = loadJobs;
+document.getElementById("q").oninput = () => { clearTimeout(t); t = setTimeout(safe(loadJobs), 250); };
+document.getElementById("sort").onchange = safe(async (ev) => { state.sort = ev.target.value; saveFilters(); await loadJobs(); });
+renderFilters();
 refresh();
 setInterval(refresh, 60000);
 </script>

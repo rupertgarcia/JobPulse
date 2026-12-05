@@ -104,6 +104,9 @@ certifications:
 
 locations:
   remote: true
+  # A remote job whose location names a specific city/country (e.g. "Almaty, remote") is dropped unless the
+  # listing says Philippines / Asia / APAC / worldwide. Set to false to keep those.
+  remote_requires_open_region: true
   # A remote job is kept unless its location names a blocked region (US, EU, ...)
   # without one of these words.
   remote_ok_words: [philippines, apac, asia, southeast asia, worldwide, global, anywhere]
