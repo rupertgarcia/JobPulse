@@ -54,7 +54,8 @@ DEFAULTS: dict = {
         "jobstreet": {
             "enabled": True,
             "base_url": "https://ph.jobstreet.com",
-            "search_path": "/api/jobsearch/v5/search",
+            "graphql_path": "/graphql",
+            "graphql_params": {},
             "site_key": "PH-Main",
             "locale": "en-PH",
             "page_size": 32,

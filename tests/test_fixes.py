@@ -103,3 +103,96 @@ def test_run_now_really_runs_a_cycle(app_parts, monkeypatch):
     assert s["running"] is False and s["last_run"] and "failed" not in s["last_run"]["summary"]
     assert any(x["source"] == "fake2" and x["ok"] for x in s["sources"])
     assert "NewCo" in {j["company"] for j in client.get("/api/jobs?status=all").json()["jobs"]}
+
+
+# ---- JobStreet GraphQL (sample copied from a real response) -------------------------------
+
+import json
+from pathlib import Path
+
+from jobpulse.sources.base import SourceError
+from jobpulse.sources.jobstreet import JobStreetSource, extract_results as js_extract, parse_result as js_parse
+
+SAMPLE = json.loads((Path(__file__).parent / "data" / "jobstreet_graphql_sample.json").read_text(encoding="utf-8"))
+
+
+def test_jobstreet_graphql_job_is_parsed():
+    raws = js_extract(SAMPLE)
+    assert len(raws) == 1
+    job = js_parse(raws[0], "https://ph.jobstreet.com")
+    assert job.title == "IT Fresh Grads" and job.company == "Emerson Electric"
+    assert job.location == "Mandaluyong City, Metro Manila"
+    assert job.url == "https://ph.jobstreet.com/job/96312892"       # the API gave url: null
+    assert job.posted_at is not None and job.posted_at.isoformat().startswith("2026-12-05T01:49")
+    assert "Hybrid" in job.extra["arrangement"] and job.extra["work_types"] == ["Full time"]
+    assert "HMO and dental plan" in job.description and job.remote is None
+
+
+class FakeResp:
+    def __init__(self, status, payload):
+        self.status_code, self._p = status, payload
+
+    def json(self):
+        if self._p is None:
+            raise ValueError("no json")
+        return self._p
+
+
+class FakeSession:
+    def __init__(self, resp):
+        self.resp, self.calls = resp, []
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        self.calls.append((url, json, headers))
+        return self.resp
+
+
+def _src(resp, **cfg):
+    base = {"base_url": "https://ph.jobstreet.com", "request_delay_seconds": 0,
+            "queries": [{"keywords": "web developer", "where": "Metro Manila"}]}
+    return JobStreetSource({**base, **cfg}, session=FakeSession(resp))
+
+
+def test_jobstreet_fetch_posts_graphql_and_parses():
+    src = _src(FakeResp(200, SAMPLE), graphql_params={"responseConfig": {"pageSize": 10}})
+    jobs = src.fetch()
+    assert [j.external_id for j in jobs] == ["96312892"]
+    url, body, headers = src.session.calls[0]
+    assert url == "https://ph.jobstreet.com/graphql" and body["operationName"] == "JobSearchV7Shadow"
+    params = body["variables"]["params"]
+    assert params["searchIntent"]["text"] == "web developer" and params["searchIntent"]["where"] == ["Metro Manila"]
+    assert params["responseConfig"]["pageSize"] == 10 and params["responseConfig"]["page"] == 1   # override merged in
+    assert params["searchContext"]["source"] == "FE_SERP" and params["searchContext"]["brand"] == "jobstreet"
+    assert params["searchIntent"]["filter"]["listedAt"] == "1d"    # posted-today filter, as the site sends it
+    assert set(body["variables"]) == {"params", "locale"}         # only variables the trimmed query declares
+    assert "jobSearchV7(params: $params)" in body["query"] and headers["Origin"] == "https://ph.jobstreet.com"
+
+
+def test_jobstreet_graphql_errors_are_reported_clearly():
+    err = {"errors": [{"message": 'Variable "$params" got invalid value; Field "sortMode" is not defined'}]}
+    with pytest.raises(SourceError) as e:
+        _src(FakeResp(400, err)).fetch()
+    assert "sortMode" in str(e.value)
+    with pytest.raises(SourceError):
+        _src(FakeResp(403, None)).fetch()
+
+
+def test_jobstreet_category_filter_and_catchup_fallback():
+    from datetime import timedelta
+    src = _src(FakeResp(200, SAMPLE), queries=[{"category_id": 6281, "where": "Philippines"}])
+    src.fetch()
+    filt = src.session.calls[0][1]["variables"]["params"]["searchIntent"]["filter"]
+    assert filt["categoryId"] == "6281" and src.session.calls[0][1]["variables"]["params"]["searchIntent"]["text"] == ""
+    assert src.listed_filter(None) == "1d" and src.listed_filter(utcnow() - timedelta(hours=5)) == "1d"
+    assert src.listed_filter(utcnow() - timedelta(days=2)) == "3d"
+
+    class Flaky(FakeSession):  # the wider window is unverified: reject it, accept 1d
+        def post(self, url, json=None, headers=None, timeout=None):
+            self.calls.append((url, json, headers))
+            if json["variables"]["params"]["searchIntent"]["filter"]["listedAt"] != "1d":
+                return FakeResp(400, {"errors": [{"message": "bad listedAt"}]})
+            return FakeResp(200, SAMPLE)
+
+    src2 = JobStreetSource({"base_url": "https://ph.jobstreet.com", "request_delay_seconds": 0,
+                            "queries": [{"keywords": "x"}]}, session=Flaky(None))
+    assert len(src2.fetch(since=utcnow() - timedelta(days=2))) == 1

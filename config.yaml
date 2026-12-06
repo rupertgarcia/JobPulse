@@ -54,18 +54,27 @@ sources:
   jobstreet:
     enabled: true
     base_url: https://ph.jobstreet.com
-    # Endpoint and field names are unverified. If `check --sources` fails for jobstreet,
-    # open ph.jobstreet.com in your browser, press F12 > Network, run a search, and look
-    # for the request that returns the job list JSON. Send me its URL and I'll adjust.
-    search_path: /api/jobsearch/v5/search
+    # JobStreet loads results through GraphQL (POST /graphql). If `check --sources` reports a GraphQL
+    # error about a parameter, open the site, F12 > Network > the `graphql` request > Payload >
+    # variables > params, and copy the names/values into `graphql_params` below (they override defaults).
+    graphql_path: /graphql
+    graphql_params: {}
     max_details_per_cycle: 30
     queries:
       - {keywords: "full stack developer", where: "Philippines"}
       - {keywords: "frontend developer", where: "Philippines"}
+      - {keywords: "backend developer", where: "Philippines"}
       - {keywords: "web developer", where: "Metro Manila"}
-      - {keywords: "software engineer", where: "Philippines"}
+      - {keywords: "web developer", where: "Laguna"}
+      - {keywords: "software engineer", where: "Metro Manila"}
+      - {keywords: "associate software engineer", where: "Philippines"}
+      - {keywords: "junior developer", where: "Philippines"}
+      - {keywords: "react developer", where: "Philippines"}
       - {keywords: "data analyst", where: "Metro Manila"}
-      - {keywords: "junior developer", where: "Laguna"}
+      - {keywords: "automation engineer", where: "Philippines"}
+      # Experimental: every new job in JobStreet's "Information & Communication Technology" category.
+      # Unverified filter; if `check --sources` errors, delete this line.
+      # - {category_id: 6281, where: "Philippines"}
 
   indeed:
     enabled: false          # needs: pip install playwright && playwright install chromium
