@@ -196,3 +196,37 @@ def test_jobstreet_category_filter_and_catchup_fallback():
     src2 = JobStreetSource({"base_url": "https://ph.jobstreet.com", "request_delay_seconds": 0,
                             "queries": [{"keywords": "x"}]}, session=Flaky(None))
     assert len(src2.fetch(since=utcnow() - timedelta(days=2))) == 1
+
+
+# ---- foreign / non-English postings and the report ----------------------------------------
+
+def test_non_english_and_foreign_country_postings_are_dropped(profile):
+    ru = mk("Fullstack разработчик", "Москва", True, "Мы ищем опытного разработчика для работы в нашей команде. " * 3)
+    jp = mk("Webエンジニア", "東京", True, "私たちはウェブ開発のエンジニアを募集しています。経験者歓迎。" * 3)
+    assert not evaluate(ru, profile).passed and not evaluate(jp, profile).passed
+    assert "English" in evaluate(jp, profile).reason
+    assert not evaluate(mk("Web Developer", "Tokyo, Japan", True, "Asia-Pacific team"), profile).passed
+    assert not evaluate(mk("Web Developer", "", True, "Join us", country="JP"), profile).passed
+    assert evaluate(mk("Web Developer", "Remote", True, "Open to Philippines applicants", country="JP"), profile).passed
+    assert evaluate(mk("Web Developer", "Makati", True, "d", country="PH"), profile).passed
+
+
+def test_freehire_keeps_country():
+    job = parse_result({"id": "1", "title": "Dev", "company": "A", "work_mode": "remote", "country": "JP"}, "https://x")
+    assert job.extra["country"] == "JP"
+
+
+def test_report_summarises_sources_and_rejections(tmp_path, profile):
+    from jobpulse.report import build_report
+    db = Database(tmp_path / "rep.db")
+    now = utcnow()
+    jobs = [("freehire", "Web Developer", True, ""), ("freehire", "Sales Manager", False, "title not in target roles"),
+            ("jobstreet", "Data Analyst", False, "location outside target areas")]
+    for i, (src, title, ok, why) in enumerate(jobs):
+        j = Job(src, str(i), title, f"Co{i}", "https://x.example/job", "Makati", None, "d", now - timedelta(hours=30))
+        db.insert_job(j, passed=ok, reason=why, kw=60, matched=[], baseline=False, notes="", now=now)
+    db.record_run("freehire", True, 3, None, now)
+    text = build_report(db, 7)
+    assert "freehire" in text and "title not in target roles" in text and "sales manager" in text
+    assert "median 30.0h" in text and "Web Developer" in text
+    assert "Nothing stored" in build_report(Database(tmp_path / "empty.db"), 7)

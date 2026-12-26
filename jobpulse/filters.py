@@ -26,6 +26,12 @@ BLOCKED_REGIONS = [
     "europe", "emea", "eu", "latam", "latin america", "australia", "new zealand",
     "india", "germany", "france", "spain", "poland", "brazil", "mexico", "ireland",
     "netherlands", "israel", "south africa", "nigeria", "kenya", "argentina", "colombia",
+    "japan", "tokyo", "russia", "moscow", "ukraine", "kyiv", "kazakhstan", "almaty", "belarus", "turkey",
+    "china", "beijing", "shanghai", "korea", "seoul", "taiwan", "hong kong", "singapore", "malaysia",
+    "thailand", "vietnam", "indonesia", "uae", "dubai", "saudi arabia", "egypt", "pakistan", "bangladesh",
+    "italy", "portugal", "romania", "czech", "czechia", "hungary", "serbia", "bulgaria", "lithuania", "latvia",
+    "estonia", "greece", "sweden", "norway", "denmark", "finland", "switzerland", "austria", "belgium",
+    "chile", "peru", "costa rica", "uruguay", "croatia", "slovakia", "slovenia", "cyprus", "malta",
 ]
 _BLOCKED_RE = re.compile(r"\b(" + "|".join(re.escape(r) for r in BLOCKED_REGIONS) + r")\b")
 _REMOTE_RE = re.compile(r"\b(remote|work from home|wfh|anywhere)\b")
@@ -65,6 +71,17 @@ def title_check(job: Job, profile: dict) -> FilterResult:
     return FilterResult(True)
 
 
+_NON_LATIN = re.compile(r"[\u0400-\u04FF\u0590-\u06FF\u0900-\u0DFF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]")
+_LETTER = re.compile(r"[^\W\d_]")
+
+
+def mostly_non_latin(text: str, limit: float = 0.25) -> bool:
+    """True if a big share of the letters are Cyrillic, Japanese, Chinese, Korean, Arabic, Thai..."""
+    sample = (text or "")[:1500]
+    letters = _LETTER.findall(sample)
+    return len(letters) >= 20 and len(_NON_LATIN.findall(sample)) / len(letters) > limit
+
+
 def is_remote(job: Job) -> bool:
     if job.remote is True:
         return True
@@ -88,7 +105,11 @@ def location_check(job: Job, profile: dict) -> FilterResult:
     areas = [fold(a) for a in loc_cfg.get("onsite_hybrid_areas", [])]
 
     if is_remote(job) and loc_cfg.get("remote", True):
-        text = fold(f"{job.location} {job.title}").replace("u.s.", "us")
+        text = fold(f"{job.location} {job.title} {job.extra.get('country', '')}").replace("u.s.", "us")
+        country = str(job.extra.get("country", "")).strip().lower()
+        if (country and country not in ("ph", "phl", "philippines", "global", "worldwide", "remote", "none")
+                and not any(w in text for w in ok_words) and "philippines" not in fold(job.description)[:3000]):
+            return FilterResult(False, f"remote role in another country ({job.extra.get('country')})")
         if _BLOCKED_RE.search(text) and not any(w in text for w in ok_words):
             return FilterResult(False, "remote role restricted to other regions")
         desc = fold(job.description).replace("u.s.", "us")
@@ -113,8 +134,14 @@ def location_check(job: Job, profile: dict) -> FilterResult:
     return FilterResult(False, "location outside target areas")
 
 
+def language_check(job: Job, profile: dict | None = None) -> FilterResult:
+    if mostly_non_latin(f"{job.title}\n{job.description}") or mostly_non_latin(job.location, 0.5):
+        return FilterResult(False, "posting is not in English")
+    return FilterResult(True)
+
+
 def evaluate(job: Job, profile: dict) -> FilterResult:
-    for check in (title_check,):
+    for check in (language_check, title_check):
         result = check(job, profile)
         if not result.passed:
             return result

@@ -61,7 +61,8 @@ def parse_result(r: dict, base_url: str) -> Job | None:
         description=str(_first(r, "description", default="") or ""),
         posted_at=parse_dt(_first(r, "date", "posted_at", "published_at")),
         extra={"seniority": str(_first(r, "seniority", default="")),
-               "region": str(_first(r, "region", "regions", default=""))},
+               "region": str(_first(r, "region", "regions", default="")),
+               "country": str(_first(r, "country", "country_code", "countries", default=""))},
     )
 
 
