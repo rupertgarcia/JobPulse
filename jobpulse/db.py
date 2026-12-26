@@ -164,6 +164,20 @@ class Database:
             (limit,),
         ).fetchall()
 
+    def reenrich_candidates(self, source: str, limit: int, max_len: int = 700) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM jobs WHERE source = ? AND passed = 1 AND status = 'new' AND LENGTH(COALESCE(description,'')) < ? "
+            "ORDER BY first_seen_at DESC LIMIT ?", (source, max_len, limit)).fetchall()
+
+    def apply_enrichment(self, job_id: int, description: str, *, passed: bool, reason: str, kw: int, matched: list[str]) -> None:
+        """Store a fuller description and the re-computed score; clear the model score so `rescore` redoes it."""
+        self.conn.execute(
+            """UPDATE jobs SET description = ?, passed = ?, filter_reason = ?, kw_score = ?, matched = ?,
+                      final_score = ?, llm_score = NULL, llm_verdict = NULL, llm_reason = NULL, llm_gaps = NULL,
+                      llm_attempts = 0 WHERE id = ?""",
+            (description, int(passed), reason, kw, json.dumps(matched), kw if passed else None, job_id))
+        self.conn.commit()
+
     def refilter(self, evaluate_fn) -> list[tuple[int, str, str]]:
         """Re-run the hard filters over stored jobs; mark newly failing ones as not passed."""
         from .pipeline import job_from_row

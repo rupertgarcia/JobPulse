@@ -113,7 +113,16 @@ def cmd_check(args, cfg, profile) -> int:
     if args.sources:
         for src in sources:
             try:
-                print(f"  {src.name}: {len(src.fetch())} job(s) fetched")
+                jobs = src.fetch()
+                print(f"  {src.name}: {len(jobs)} job(s) fetched")
+                if jobs and getattr(src, "needs_enrich", False):  # does the job page give us the full text?
+                    sample = jobs[0]
+                    before = len(sample.description or "")
+                    src.enrich([sample])
+                    after = len(sample.description or "")
+                    problem = getattr(src, "last_detail_error", "")
+                    print(f"    full job text: {'OK' if after > before and not problem else 'NOT AVAILABLE'} "
+                          f"({before} -> {after} chars)" + (f" - {problem}" if problem else ""))
             except Exception as exc:
                 print(f"  {src.name}: FAILED - {exc}")
     else:
@@ -192,6 +201,38 @@ def cmd_refilter(args, cfg, profile) -> int:
     return 0
 
 
+def cmd_reenrich(args, cfg, profile) -> int:
+    """Give stored JobStreet jobs their full text, then re-score them (they were saved with a short teaser)."""
+    from .filters import evaluate
+    from .keyword_score import keyword_score
+    from .pipeline import job_from_row
+
+    src = next((s for s in build_sources(cfg, ROOT) if s.name == "jobstreet"), None)
+    if src is None:
+        print("JobStreet is not enabled in config.yaml")
+        return 1
+    db = Database(cfg["db_path"])
+    rows = db.reenrich_candidates("jobstreet", args.limit)
+    done = dropped = 0
+    for row in rows:
+        job = job_from_row(row)
+        src.enrich([job])
+        if len(job.description or "") <= len(row["description"] or ""):
+            if getattr(src, "last_detail_error", ""):
+                print("Stopping:", src.last_detail_error)
+                break
+            continue
+        res = evaluate(job, profile)
+        kw = keyword_score(job, profile) if res.passed else None
+        db.apply_enrichment(row["id"], job.description, passed=res.passed, reason=res.reason,
+                            kw=kw.score if kw else 0, matched=kw.matched if kw else [])
+        done += 1
+        dropped += int(not res.passed)
+    print(f"Loaded full text for {done} stored JobStreet job(s); {dropped} now fail your filters. "
+          f"Next: python -m jobpulse rescore --limit 100")
+    return 0
+
+
 def cmd_report(args, cfg, profile) -> int:
     from .report import build_report
     print(build_report(Database(cfg["db_path"]), args.days))
@@ -233,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("check", help="verify config, Ollama, Telegram and sources")
     p.add_argument("--sources", action="store_true", help="also fetch from every source")
     sub.add_parser("test-notify", help="send a sample alert to every channel")
+    p = sub.add_parser("reenrich", help="load full text for stored JobStreet jobs and re-score them")
+    p.add_argument("--limit", type=int, default=60)
     p = sub.add_parser("report", help="why jobs are kept or rejected, per source")
     p.add_argument("--days", type=int, default=7)
     sub.add_parser("refilter", help="re-apply the current filters to jobs already stored")
@@ -253,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(cfg, args.verbose)
     handlers = {"run": cmd_run, "watch": cmd_watch, "list": cmd_list, "rescore": cmd_rescore,
                 "check": cmd_check, "test-notify": cmd_test_notify, "dashboard": cmd_dashboard,
-                "resume": cmd_resume, "refilter": cmd_refilter, "report": cmd_report}
+                "resume": cmd_resume, "refilter": cmd_refilter, "report": cmd_report, "reenrich": cmd_reenrich}
     return handlers[args.command](args, cfg, profile)
 
 

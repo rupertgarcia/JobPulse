@@ -41,6 +41,32 @@ GRAPHQL_QUERY = """query JobSearchV7Shadow($params: JobSearchV7QueryInput!, $loc
 }"""
 
 
+# Full description. Trimmed from the site's own `jobDetails` request: the job page itself answers 403 to scripts.
+DETAIL_QUERY = """query jobDetails($jobId: ID!, $jobDetailsViewedCorrelationId: String!, $sessionId: String!, $zone: Zone!) {
+  jobDetails(id: $jobId, tracking: {channel: "WEB", jobDetailsViewedCorrelationId: $jobDetailsViewedCorrelationId, sessionId: $sessionId}) {
+    job {
+      id title status isExpired abstract
+      content2(zone: $zone)
+      listedAt { dateTimeUtc }
+      products { bullets }
+    }
+  }
+}"""
+
+
+def extract_detail(data) -> dict:
+    job = (((data or {}).get("data") or {}).get("jobDetails") or {}).get("job") if isinstance(data, dict) else None
+    return job if isinstance(job, dict) else {}
+
+
+def detail_text(job: dict) -> str:
+    """Description HTML plus the advertiser's highlight bullets, from a jobDetails job object."""
+    body = job.get("content2") or job.get("content") or ""
+    bullets = (job.get("products") or {}).get("bullets") or []
+    extra = "".join(f"<p>{b}</p>" for b in bullets if isinstance(b, str))
+    return f"{body}{extra}".strip()
+
+
 def _text(value) -> str:
     """Pull display text out of strings or nested {label|displayName|text|name} objects."""
     if value is None:
@@ -133,9 +159,23 @@ def parse_result(r: dict, base_url: str) -> Job | None:
 
 
 def parse_detail_html(html: str) -> str:
+    """Full job text from a job page. Tries the SEEK page block, then schema.org JSON-LD, then the page body."""
     soup = BeautifulSoup(html or "", "html.parser")
     node = soup.select_one("[data-automation='jobAdDetails']") or soup.select_one("[data-automation='jobDescription']")
-    return str(node) if node else ""
+    if node:
+        return str(node)
+    import json as _json
+    for tag in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = _json.loads(tag.string or "")
+        except ValueError:
+            continue
+        for item in data if isinstance(data, list) else [data]:
+            if isinstance(item, dict) and item.get("@type") == "JobPosting" and item.get("description"):
+                return str(item["description"])
+    main = soup.find("main") or soup.find("article")
+    text = main.get_text(" ", strip=True) if main else ""
+    return str(main) if len(text) > 400 else ""
 
 
 class JobStreetSource(Source):
@@ -193,25 +233,7 @@ class JobStreetSource(Source):
         cfg = self.cfg
         body = {"operationName": "JobSearchV7Shadow", "query": GRAPHQL_QUERY,
                 "variables": {"params": self.build_params(q, page, listed), "locale": cfg.get("locale", "en-PH")}}
-        headers = {"Content-Type": "application/json", "Origin": self.base, "Referer": self.base + "/",
-                   "seek-request-brand": "jobstreet", "seek-request-country": "PH", "x-seek-site": "chalice"}
-        headers.update(cfg.get("headers") or {})
-        try:
-            resp = self.session.post(self.base + cfg.get("graphql_path", "/graphql"), json=body,
-                                     headers=headers, timeout=25)
-        except Exception as exc:
-            raise SourceError(f"JobStreet request failed: {exc}") from exc
-        if resp.status_code == 429:
-            raise RateLimited("rate limited (429) by JobStreet")
-        try:
-            data = resp.json()
-        except ValueError:
-            data = None
-        if isinstance(data, dict) and data.get("errors"):
-            msgs = "; ".join(str(e.get("message", e))[:160] for e in data["errors"][:3])
-            raise SourceError(f"JobStreet GraphQL error ({resp.status_code}): {msgs}")
-        if resp.status_code >= 400 or data is None:
-            raise SourceError(f"JobStreet returned {resp.status_code} for the search")
+        data = self._post(body)
         return extract_results(data)
 
     def _search_pages(self, q: dict, listed: str) -> list[dict]:
@@ -250,25 +272,59 @@ class JobStreetSource(Source):
             raise SourceError(failures[0])  # every query failed: surface the real reason
         return list(found.values())
 
+    def _post(self, body: dict) -> dict:
+        headers = {"Content-Type": "application/json", "Origin": self.base, "Referer": self.base + "/",
+                   "seek-request-brand": "jobstreet", "seek-request-country": "PH", "x-seek-site": "chalice"}
+        headers.update(self.cfg.get("headers") or {})
+        try:
+            resp = self.session.post(self.base + self.cfg.get("graphql_path", "/graphql"), json=body,
+                                     headers=headers, timeout=25)
+        except Exception as exc:
+            raise SourceError(f"JobStreet request failed: {exc}") from exc
+        if resp.status_code == 429:
+            raise RateLimited("rate limited (429) by JobStreet")
+        try:
+            data = resp.json()
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and data.get("errors"):
+            msgs = "; ".join(str(e.get("message", e))[:160] for e in data["errors"][:3])
+            raise SourceError(f"JobStreet GraphQL error ({resp.status_code}): {msgs}")
+        if resp.status_code >= 400 or data is None:
+            raise SourceError(f"JobStreet returned {resp.status_code}")
+        return data
+
+    def fetch_detail(self, job_id: str) -> dict:
+        body = {"operationName": "jobDetails", "query": DETAIL_QUERY, "variables": {
+            "jobId": str(job_id), "jobDetailsViewedCorrelationId": str(uuid.uuid4()),
+            "sessionId": self.session_id, "zone": self.cfg.get("zone", "asia-6")}}
+        return extract_detail(self._post(body))
+
     def enrich(self, jobs: list[Job]) -> list[Job]:
         """Fetch full descriptions. If a detail page fails we keep the job with its search teaser."""
         cap = int(self.cfg.get("max_details_per_cycle", 30))
         delay = float(self.cfg.get("request_delay_seconds", 2))
         stop = False
+        self.last_detail_error = ""
         for i, job in enumerate(jobs):
             if i >= cap or stop:
                 break
             try:
-                html = http_get(self.session, job.url)
+                detail = self.fetch_detail(job.external_id)
             except RateLimited:
                 log.warning("JobStreet rate-limited during details; the rest keep their teaser")
+                self.last_detail_error = "rate limited (429) while loading job details"
                 stop = True
                 continue
             except SourceError as exc:
-                log.info("no detail for %s: %s", job.external_id, exc)
+                log.warning("no detail for %s: %s", job.external_id, exc)
+                self.last_detail_error = str(exc)
                 continue
-            full = parse_detail_html(html)
+            full = detail_text(detail)
             if full:
                 job.description = full
+            else:
+                self.last_detail_error = "the jobDetails request returned no description"
+                log.warning("no description returned for %s", job.external_id)
             time.sleep(delay)
         return jobs

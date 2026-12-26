@@ -230,3 +230,69 @@ def test_report_summarises_sources_and_rejections(tmp_path, profile):
     assert "freehire" in text and "title not in target roles" in text and "sales manager" in text
     assert "median 30.0h" in text and "Web Developer" in text
     assert "Nothing stored" in build_report(Database(tmp_path / "empty.db"), 7)
+
+
+def test_job_page_parser_falls_back_to_json_ld_and_body():
+    from jobpulse.sources.jobstreet import parse_detail_html
+    ld = '<script type="application/ld+json">{"@type":"JobPosting","description":"<p>React and SQL needed</p>"}</script>'
+    assert "React and SQL" in parse_detail_html(f"<html><head>{ld}</head><body></body></html>")
+    body = "<html><body><main>" + "Build web apps with React. " * 30 + "</main></body></html>"
+    assert "Build web apps" in parse_detail_html(body)
+    assert parse_detail_html("<html><body><main>short</main></body></html>") == ""
+    assert "jobAdDetails" in parse_detail_html('<div data-automation="jobAdDetails">x</div>')
+
+
+# ---- JobStreet full descriptions through the jobDetails request (sample copied from a real response) ----
+
+DETAIL = json.loads((Path(__file__).parent / "data" / "jobstreet_detail_sample.json").read_text(encoding="utf-8"))
+
+
+class DetailSession(FakeSession):
+    def post(self, url, json=None, headers=None, timeout=None):
+        self.calls.append((url, json, headers))
+        if json["operationName"] == "jobDetails":
+            return self.resp
+        return FakeResp(200, SAMPLE)
+
+
+def test_jobstreet_full_description_loads_through_graphql():
+    src = JobStreetSource({"base_url": "https://ph.jobstreet.com", "request_delay_seconds": 0,
+                           "queries": [{"keywords": "x"}]}, session=DetailSession(FakeResp(200, DETAIL)))
+    job = src.fetch()[0]
+    before = len(job.description)
+    src.enrich([job])
+    assert len(job.description) > before and "Fresh graduates are welcome" in job.description
+    assert "Excellent Healthcare coverage" in job.description                 # advertiser highlight bullets kept
+    call = [c for c in src.session.calls if c[1]["operationName"] == "jobDetails"][0]
+    assert call[1]["variables"]["jobId"] == "96312892" and call[1]["variables"]["zone"] == "asia-6"
+    assert "content2(zone: $zone)" in call[1]["query"] and src.last_detail_error == ""
+    # a full description makes the keyword score real (SQL, entry-level wording now count)
+    from jobpulse.keyword_score import keyword_score
+    assert keyword_score(job, {"target_titles": ["programmer trainee", "it fresh grads"], "skills": {"strong": ["c#"]}}).score >= 10
+
+
+def test_jobstreet_detail_failure_keeps_the_teaser_and_says_why():
+    src = JobStreetSource({"base_url": "https://ph.jobstreet.com", "request_delay_seconds": 0, "queries": []},
+                          session=FakeSession(FakeResp(403, None)))
+    job = js_parse(js_extract(SAMPLE)[0], "https://ph.jobstreet.com")
+    teaser = job.description
+    src.enrich([job])
+    assert job.description == teaser and "403" in src.last_detail_error
+
+
+def test_reenrich_updates_stored_jobsteet_rows(tmp_path, profile, monkeypatch):
+    import jobpulse.__main__ as cli
+    cfg = deep_merge(DEFAULTS, {"db_path": str(tmp_path / "re.db")})
+    db = Database(cfg["db_path"])
+    now = utcnow()
+    job = Job("jobstreet", "96477921", "Programmer Trainee", "Quadrant", "https://ph.jobstreet.com/job/96477921",
+              "Makati City, Metro Manila", None, "short teaser", now)
+    db.insert_job(job, passed=True, reason="", kw=35, matched=[], baseline=False, notes="", now=now)
+    db.close()
+    src = JobStreetSource({"base_url": "https://ph.jobstreet.com", "request_delay_seconds": 0, "queries": []},
+                          session=FakeSession(FakeResp(200, DETAIL)))
+    monkeypatch.setattr(cli, "build_sources", lambda c, root: [src])
+    import argparse
+    assert cli.cmd_reenrich(argparse.Namespace(limit=10), cfg, profile) == 0
+    row = Database(cfg["db_path"]).conn.execute("SELECT * FROM jobs").fetchone()
+    assert "Fresh graduates are welcome" in row["description"] and row["llm_score"] is None
