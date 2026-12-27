@@ -213,22 +213,27 @@ def cmd_reenrich(args, cfg, profile) -> int:
         return 1
     db = Database(cfg["db_path"])
     rows = db.reenrich_candidates("jobstreet", args.limit)
-    done = dropped = 0
+    done = dropped = skipped = fails_in_a_row = 0
     for row in rows:
         job = job_from_row(row)
         src.enrich([job])
         if len(job.description or "") <= len(row["description"] or ""):
-            if getattr(src, "last_detail_error", ""):
-                print("Stopping:", src.last_detail_error)
+            skipped += 1  # often a job that was taken down; leave it as it is and carry on
+            fails_in_a_row += 1
+            err = getattr(src, "last_detail_error", "")
+            if "rate limited" in err or fails_in_a_row >= 4:
+                print("Stopping:", err or "several jobs in a row returned no text")
                 break
             continue
+        fails_in_a_row = 0
         res = evaluate(job, profile)
         kw = keyword_score(job, profile) if res.passed else None
         db.apply_enrichment(row["id"], job.description, passed=res.passed, reason=res.reason,
                             kw=kw.score if kw else 0, matched=kw.matched if kw else [])
         done += 1
         dropped += int(not res.passed)
-    print(f"Loaded full text for {done} stored JobStreet job(s); {dropped} now fail your filters. "
+    print(f"Loaded full text for {done} stored JobStreet job(s); {dropped} now fail your filters; "
+          f"{skipped} had no text to load. "
           f"Next: python -m jobpulse rescore --limit 100")
     return 0
 

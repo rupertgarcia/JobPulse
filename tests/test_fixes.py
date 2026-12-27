@@ -36,7 +36,7 @@ def test_remote_still_passes_when_open_or_unspecified(profile):
 
 def test_named_place_rule_can_be_turned_off(profile):
     profile["locations"]["remote_requires_open_region"] = False
-    assert evaluate(mk("Web Developer", "Katowice", True), profile).passed
+    assert evaluate(mk("Web Developer", "Brno", True), profile).passed
 
 
 def test_freehire_keeps_region_for_the_filter():
@@ -54,7 +54,7 @@ def test_refilter_removes_stored_jobs_that_fail_current_rules(tmp_path, profile)
         job = Job("fake", str(i), "Web Developer", f"Co{i}", "https://x", loc, True, "d", now)
         db.insert_job(job, passed=True, reason="", kw=60, matched=[], baseline=False, notes="", now=now)
     dropped = db.refilter(lambda j: evaluate(j, profile))
-    assert [d[1] for d in dropped] == ["Web Developer"] and "Katowice" in dropped[0][2]
+    assert [d[1] for d in dropped] == ["Web Developer"] and "remote role" in dropped[0][2]
     assert len(db.list_jobs("all")) == 1
 
 
@@ -296,3 +296,19 @@ def test_reenrich_updates_stored_jobsteet_rows(tmp_path, profile, monkeypatch):
     assert cli.cmd_reenrich(argparse.Namespace(limit=10), cfg, profile) == 0
     row = Database(cfg["db_path"]).conn.execute("SELECT * FROM jobs").fetchone()
     assert "Fresh graduates are welcome" in row["description"] and row["llm_score"] is None
+
+
+def test_mid_level_titles_cities_and_latin_languages(profile):
+    assert not evaluate(mk("Software Engineer II", "Makati", True, "d"), profile).passed
+    assert not evaluate(mk("Mid-Level React Developer", "Remote", True, "d"), profile).passed
+    assert evaluate(mk("Software Engineer I", "Makati", True, "d"), profile).passed
+    assert not evaluate(mk("(Junior) Web Developer", "Datalogue Hamburg", True, "We build things."), profile).passed
+    es = ("Buscamos un desarrollador full stack para nuestro equipo. Requisitos: experiencia con React y Node.js, "
+          "trabajo en equipo y ganas de aprender. Ofrecemos un ambiente de trabajo flexible para el desarrollo de tu carrera.")
+    de = ("Wir suchen einen Webentwickler für unser Team. Du bist verantwortlich für die Entwicklung von Webanwendungen "
+          "und arbeitest mit dem Team an neuen Funktionen, die auch von unseren Kunden genutzt werden.")
+    en = ("We are looking for a junior web developer to join our team. You will build features with React and work with "
+          "the designers. The role is open to candidates in the Philippines and we offer a flexible schedule for you.")
+    assert evaluate(mk("Full Stack Developer", "Remote", True, es), profile).reason == "posting is not in English"
+    assert evaluate(mk("Web Developer", "Remote", True, de), profile).reason == "posting is not in English"
+    assert evaluate(mk("Web Developer", "Remote", True, en + " Based in Philippines."), profile).passed

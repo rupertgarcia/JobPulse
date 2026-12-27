@@ -58,6 +58,17 @@ exclude_title_words:
   - head of
   - architect
   - vp
+  - intern            # remove if you'd take internships
+  - internship
+  # Mid-level markers in titles ("Software Engineer II") and wording.
+  - ii
+  - iii
+  - iv
+  - mid-level
+  - mid level
+  - midlevel
+  - intermediate
+  - experienced
   # Not targeting cybersecurity for now; delete these to include such roles.
   - cybersecurity
   - security engineer

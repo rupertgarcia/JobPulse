@@ -9,8 +9,8 @@ min_keyword_score: 35     # keyword score a job needs before the LLM looks at it
 llm:
   enabled: true
   host: http://localhost:11434
-  model: qwen2.5:3b       # fits a 4 GB GPU; try qwen2.5:7b for better judgment (slower)
-  max_jobs_per_cycle: 8
+  model: qwen2.5:7b       # fits a 4 GB GPU; try qwen2.5:7b for better judgment (slower)
+  max_jobs_per_cycle: 4
   llm_weight: 0.7         # final = 0.7 * llm + 0.3 * keyword
 
 notify:
